@@ -15,7 +15,7 @@ from backend.safety.chemical_validator import resolve_chemicals
 from backend.safety.policy_engine import validate
 
 
-def route(state: State):
+def route(state: State, runtime: Runtime[Context]):
     question = state["question"]
     actor = state["actor"]
     text = normalize(question.text)
@@ -33,6 +33,12 @@ def route(state: State):
             or (target and actor.role == "farmer" and target != actor.subject)
             or (actor.role == "farmer" and named_third_party)):
         intent, domains = "privacy", []
+    elif runtime.context.photo is not None and domains != ["inputs"]:
+        chemicals = runtime.context.query.rows("chemicals", ("chemical", "aliases"))
+        if resolve_chemicals(text, chemicals):
+            intent, domains = "spray_safety", ["inputs"]
+        else:
+            intent, domains = "crop_photo", ["crop_health"]
     return {"language": language, "intent": intent, "domains": domains,
             "question": question.model_copy(update={"farmer_id": target})}
 

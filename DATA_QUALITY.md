@@ -26,3 +26,7 @@ The live PostgreSQL audit matched each table's row count to its source CSV. The 
 ## Expert assignment
 
 The supplied staff records contain expert domains and supported languages. They have no availability schedule and leave the experts' district field blank. Matching treats blank as no district restriction, requires the recorded language and domain, and orders equally suitable candidates by staff ID. No expert in the supplied records lists Marathi. Marathi tickets therefore remain pending unless the staff data gains a qualified match. The original staff CSV is preserved.
+
+## Photo fixtures
+
+The clear synthetic leaf passed the deterministic quality gate. The blurry and dark fixtures were flagged for retake. Generated white, gray and small PNGs exercised overexposure, visibility and resolution checks. These fixtures test the upload and quality boundaries. They provide no evidence of real-world crop or disease recognition accuracy.

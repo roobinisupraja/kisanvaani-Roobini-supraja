@@ -1,14 +1,16 @@
 """Authenticated audio upload endpoints with bounded request handling."""
 
+from uuid import UUID
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from python_multipart.exceptions import MultipartParseError
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
-from starlette.datastructures import UploadFile
-from starlette.formparsers import MultiPartException, MultiPartParser
 
 from backend.database.assistant_queries import ScopeDenied
 from backend.gateway.assistant import answer_question
+from backend.gateway.uploads import UploadError, read_upload
+from backend.images.errors import ImageError
+from backend.images.routes import image_http_error
 from backend.voice.audio import VoiceError
 from backend.voice.models import Speech, VoiceAnswer
 
@@ -20,49 +22,22 @@ UPLOAD_SCHEMA = {"requestBody": {"required": True, "content": {
 }}}
 
 
-class UploadLimit(MultiPartException):
-    pass
-
-
-async def read_audio(request: Request, limit: int) -> bytes:
-    media_type = request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    multipart = media_type == "multipart/form-data"
-    if not multipart and media_type not in {"audio/wav", "audio/x-wav", "audio/wave"}:
-        raise VoiceError(415, "unsupported_media", "Send a WAV body or a multipart WAV file.")
-    body_limit = limit + 16384 if multipart else limit
-
-    async def bounded():
-        received = 0
-        async for chunk in request.stream():
-            received += len(chunk)
-            if received > body_limit:
-                raise UploadLimit("Audio upload exceeds the size limit.")
-            yield chunk
-
+async def read_audio(request: Request, limit: int):
     try:
-        if not multipart:
-            return b"".join([chunk async for chunk in bounded()])
-        form = await MultiPartParser(request.headers, bounded(), max_files=1, max_fields=0).parse()
-        try:
-            upload = form.get("file")
-            if not isinstance(upload, UploadFile):
-                raise VoiceError(422, "missing_audio", "Upload an audio file in the file field.")
-            data = await upload.read(limit + 1)
-            if len(data) > limit:
-                raise UploadLimit("Audio upload exceeds the size limit.")
-            return data
-        finally:
-            await form.close()
-    except UploadLimit:
-        raise VoiceError(413, "audio_too_large", "Audio exceeds the upload size limit.") from None
-    except (MultiPartException, MultipartParseError):
-        raise VoiceError(422, "invalid_upload", "Send one WAV file in the file field.") from None
+        return await read_upload(request, limit, {"audio/wav", "audio/x-wav", "audio/wave"})
+    except UploadError as exc:
+        if exc.status == 413:
+            raise VoiceError(413, "audio_too_large", "Audio exceeds the upload size limit.") from None
+        if exc.status == 415:
+            raise VoiceError(415, "unsupported_media", "Send a WAV body or a multipart WAV file.") from None
+        code = "missing_audio" if exc.code == "missing_upload" else "invalid_upload"
+        raise VoiceError(422, code, "Send one WAV file in the file field.") from None
 
 
 def voice_routes(subject):
     router = APIRouter(prefix="/api/voice", tags=["Voice"])
 
-    async def process(request, verified_subject, language, *, ask=False, playback=True):
+    async def process(request, verified_subject, language, *, ask=False, playback=True, image_id=None):
         service = request.app.state.service
         voice = request.app.state.voice
         try:
@@ -71,17 +46,23 @@ def voice_routes(subject):
                     return actor.language
 
             preferred = await run_in_threadpool(preferred_language)
+            if image_id is not None:
+                await run_in_threadpool(request.app.state.images.get, verified_subject, image_id)
             voice.check_request(language)
             audio = await read_audio(request, voice.settings.max_bytes)
             if not ask:
                 return await run_in_threadpool(voice.recognize, audio, language=language, preferred=preferred)
 
             def answer(question):
-                return answer_question(service, request.app.state.handoff, question, verified_subject)
+                question = question.model_copy(update={"image_id": image_id})
+                return answer_question(service, request.app.state.handoff, question, verified_subject,
+                                       images=request.app.state.images)
 
             return await run_in_threadpool(
                 voice.ask, audio, answer, language=language, preferred=preferred, playback=playback
             )
+        except ImageError as exc:
+            raise image_http_error(exc) from None
         except VoiceError as exc:
             raise HTTPException(exc.status, {"code": exc.code, "message": str(exc)},
                                 headers={"Cache-Control": "no-store"}) from None
@@ -98,8 +79,8 @@ def voice_routes(subject):
 
     @router.post("/ask", response_model=VoiceAnswer, openapi_extra=UPLOAD_SCHEMA)
     async def ask(request: Request, response: Response, language: str | None = None,
-                  playback: bool = True, verified_subject: str = Depends(subject)):
+                  playback: bool = True, image_id: UUID | None = None, verified_subject: str = Depends(subject)):
         response.headers["Cache-Control"] = "no-store"
-        return await process(request, verified_subject, language, ask=True, playback=playback)
+        return await process(request, verified_subject, language, ask=True, playback=playback, image_id=image_id)
 
     return router

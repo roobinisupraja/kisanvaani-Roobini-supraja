@@ -72,7 +72,7 @@ The assistant uses a LangGraph state machine. Routing detects intent, language a
 
 The onion question combines market and storage facts. Order payment questions resolve the order first and then query the ledger by that order reference. Unavailable data or conflicting evidence results in escalation or clarification. Numeric facts come from structured records or mock feeds. Scheme documents provide qualitative rules and citations. The assistant leaves individualized eligibility unresolved when title, lease or subsidy history is missing.
 
-The text router uses deterministic language and keyword matching in English, Hindi, Marathi, Telugu and Tamil, with basic Romanized Hindi support. Multilingual E5 embeddings handle semantic document retrieval. The assistant uses fixed response templates for grounded facts and safety outcomes. Image analysis, additional language coverage and real-time weather services are future work. Spray requests cannot yield a positive application recommendation. The weather check can flag rain risk, but the supplied forecast cannot establish a precise safe application window.
+The text router uses deterministic language and keyword matching in English, Hindi, Marathi, Telugu and Tamil, with basic Romanized Hindi support. Multilingual E5 embeddings handle semantic document retrieval. The assistant uses fixed response templates for grounded facts and safety outcomes. Spray requests cannot yield a positive application recommendation. The weather check can flag rain risk, but the supplied forecast cannot establish a precise safe application window.
 
 With PostgreSQL and the Qdrant knowledge collection ready, load `DATABASE_URL` and the RAG settings into the process environment. Install and start the API.
 
@@ -80,6 +80,7 @@ With PostgreSQL and the Qdrant knowledge collection ready, load `DATABASE_URL` a
 python -m pip install -r backend/requirements-assistant.txt
 python -m scripts.initialize_assistant
 python -m scripts.initialize_handoff
+python -m scripts.initialize_images
 python -m uvicorn backend.gateway.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -143,4 +144,25 @@ $env:RUN_VOICE_TESTS = '1'
 python -m unittest discover -s tests/voice -v
 ```
 
-The voice tests use synthetic WAV files and simulated provider responses. English, Hindi, Marathi, Tamil, Telugu and code-mixed language handling have mock coverage. Real speech recognition accuracy and synthesis quality need live evaluation. The Next.js starter has no recording or playback controls yet.
+The voice tests use synthetic WAV files and simulated provider responses. English, Hindi, Marathi, Tamil, Telugu and code-mixed language handling have mock coverage. Real speech recognition accuracy and synthesis quality need live evaluation. Browser voice recording and playback controls are pending.
+
+## Crop photos
+
+Run `python -m scripts.initialize_images` after initializing the assistant and handoff tables. Set `IMAGE_VISION_PROVIDER=gemini`, `IMAGE_VISION_MODEL=gemini-3.5-flash-lite`, and a server-only `GEMINI_API_KEY` to enable inference. Use `IMAGE_VISION_PROVIDER=disabled` to turn off inference. With no key, users can still upload images and see quality results. Analysis requests on usable images can create an expert ticket when the vision provider is unavailable. [Gemini image input](https://aistudio.google.com/docs/image-understanding) · [Structured outputs](https://aistudio.google.com/docs/structured-output)
+
+Authenticated endpoints accept a farmer JWT. Image access is scoped to the owner in PostgreSQL. The app stores a re-encoded JPEG with metadata stripped, the quality assessment, and analysis history. The API never exposes source paths on the server or returns the stored image bytes. Expert tickets contain the question and safe citations. The uploaded photo remains private to the farmer.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/images` | Upload raw JPEG/PNG or a multipart `file` and get an image ID, quality results and localized retake guidance |
+| `GET /api/images` and `GET /api/images/{image_id}` | List your uploads and retrieve a quality assessment |
+| `POST /api/images/{image_id}/analyze` | Analyze with optional `crop`, `question` and `language` |
+| `GET /api/images/{image_id}/analyses` | List your prior analyses for the image |
+
+Pass an `image_id` with a text follow-up to `POST /api/assistant`, or as a query parameter to `POST /api/voice/ask` for a spoken question with the saved photo. Both paths reuse the LangGraph safety gate. Image analysis and any ticket are committed together. The image provider supplies only enumerated plant parts and visible symptoms. Crop- and location-filtered guidance comes from the existing Qdrant index. A valid photo is still insufficient to confirm a disease or authorize treatment.
+
+`IMAGE_MAX_UPLOAD_BYTES`, `IMAGE_MAX_PIXELS` and `IMAGE_MIN_SIDE` default to 5 MiB, 16 megapixels and 256 pixels. Deterministic checks cover file type, readability, sharpness, underexposure, overexposure and a simple center-color visibility heuristic. This heuristic can miss plants or affected areas under unusual lighting or backgrounds. `IMAGE_MIN_VISION_CONFIDENCE` defaults to 0.65. Provider confidence describes visual uncertainty and does not establish diagnostic accuracy or approve the answer.
+
+The Next.js `/crop-photo` page supports camera or file selection, preview, upload progress, retake instructions, cited guidance and ticket confirmation. Use a local demo farmer session token. The token stays in page memory. Set `KISANVAANI_API_ORIGIN` before running or building Next.js to change the same-origin image API proxy target. The default is `http://127.0.0.1:8000`.
+
+For local integration tests, set `RUN_IMAGE_TESTS=1` and run `python -m unittest discover -s tests/images -v` with PostgreSQL and the Qdrant index available. The tests mock Gemini and need no API key.

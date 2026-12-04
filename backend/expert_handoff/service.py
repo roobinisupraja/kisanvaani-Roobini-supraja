@@ -2,6 +2,7 @@
 
 import json
 import re
+from contextlib import nullcontext
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
@@ -69,8 +70,9 @@ class Handoff:
         messages = RESOLVED if row["resolved_at"] else QUEUED if row["status"] == "PENDING" else ASSIGNED
         return Ticket(**row, message=messages[LANG_INDEX[language]], history=list(history))
 
-    def create(self, subject, question, escalation, decisions):
-        with self.database.session(subject, write=True) as (queries, actor):
+    def create(self, subject, question, escalation, decisions, *, session=None):
+        with (nullcontext(session) if session is not None
+              else self.database.session(subject, write=True)) as (queries, actor):
             if actor.role != "farmer":
                 return None
             # Select the domain whose result requested review, rather than the first route.

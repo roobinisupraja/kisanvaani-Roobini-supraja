@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 from backend.database.assistant_queries import Queries
+from backend.images.observations import PhotoContext
 from backend.orchestrator.state import Actor, AgentResult, Evidence, Question, Source
 from backend.rag.retriever import Retriever
 
@@ -15,6 +16,7 @@ class Context:
     query: Queries
     rag: Retriever | None
     order_reference: str | None = None
+    photo: PhotoContext | None = None
 
 
 def records(table: str, rows: list[dict], *, key: str | None = None, owner: str | None = None):

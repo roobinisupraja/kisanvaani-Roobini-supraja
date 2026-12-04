@@ -7,7 +7,8 @@
 - [x] Implement all seven specialist agents, the LangGraph workflow, the independent response gate, and the authenticated text API.
 - [x] Integrate JWT-scoped expert tickets, verify ticket row-level security, and test assignment, resolution and audit history. Prepare the dashboard API contracts.
 - [x] Implement the authenticated multilingual voice API, code-mixed handling, provider abstraction, safe playback and text fallback. Verify with mocked providers and live local HTTP.
-- [ ] Complete image quality and model integration, and responsive role dashboards with recording and playback controls.
+- [x] Implement owner-scoped crop photo upload and history, deterministic retake checks, configurable vision observations, cited guidance, and the crop photo UI. Verify with mocked vision and live local HTTP.
+- [ ] Verify vision with real field photos and live provider credentials. Complete role dashboards and browser recording and playback controls.
 - [ ] Dockerize and verify startup, then add CI, Terraform and cost estimates.
 - [ ] Run all 54 evaluation cases and record actual outcomes.
 - [ ] Verify a fresh clone and prepare the submission demo.

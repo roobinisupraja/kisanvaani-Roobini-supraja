@@ -7,6 +7,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
+from backend.images.observations import PhotoContext
+
 Language = Literal["en", "hi", "mr", "te", "ta", "hi-en"]
 Value = str | int | float | Decimal | Date | DateTime | bool | None
 Status = Literal["answer", "caveat", "clarify", "escalate", "reject"]
@@ -16,6 +18,7 @@ class Question(BaseModel):
     text: str = Field(min_length=1, max_length=1500)
     language: Language | None = None
     farmer_id: str | None = Field(default=None, pattern=r"^F[0-9]{4}$")
+    image_id: UUID | None = None
 
     @field_validator("text")
     @classmethod
@@ -82,6 +85,7 @@ class Answer(BaseModel):
     confidence: float = Field(ge=0, le=1)
     escalation: Escalation | None = None
     safety_decisions: list[SafetyDecision] = Field(default_factory=list)
+    photo: PhotoContext | None = None
 
 
 class State(TypedDict, total=False):

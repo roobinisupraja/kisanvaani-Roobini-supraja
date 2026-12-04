@@ -65,3 +65,12 @@ The safety tests covered the banned local alias, excess dose, unsupported crop a
 All 53 local tests passed, with zero failures (12 voice, 21 assistant, 8 handoff/safety, 11 RAG and 1 PostgreSQL). The Next.js production build passed. Live Uvicorn smoke checks passed with a missing Sarvam key and with injected mock providers. The server kept answering text requests in both configurations.
 
 Mocked recognition and synthesis covered English, Hindi, Marathi, Tamil and Telugu, including Hindi-English and regional-language–English mixes. Tests checked Sarvam's multipart STT and JSON TTS contracts, confidence handling, malformed and oversized audio, JWT scope, matching text and voice evidence, cross-farmer denial, and real ticket creation from a mocked banned-chemical transcript. WAV fixtures were generated in memory. No real Sarvam API calls or speech accuracy measurements were performed.
+
+## Crop image verification
+
+All 64 local tests passed, with zero failures (11 image, 12 voice, 21 assistant, 8 handoff/safety, 11 RAG and 1 PostgreSQL). The image migration applied twice, and the Next.js production build passed.
+
+- The clear synthetic leaf passed quality checks. The blurry and dark images returned retake guidance before model inference. Generated fixtures exercised resolution, overexposure, visibility, image corruption and metadata stripping.
+- Mocked vision observations retrieved a real Qdrant crop guide. Image tests also verified uncertain or unsuitable photos, unsupported turmeric guidance, banned-chemical rejection, real escalation and ticket creation, cross-farmer denial, and text and voice follow-ups.
+- Live Uvicorn and Next.js HTTP verified the photo page, an authenticated upload through the same-origin proxy, unauthorized image access denial, no-key escalation and analysis history. Physical camera capture was outside this test.
+- Gemini's request and response contract was exercised with mocked HTTP. No live Gemini calls were made. The seasonal and regional accuracy of vision observations was not measured.

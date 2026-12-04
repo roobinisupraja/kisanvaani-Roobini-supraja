@@ -4,6 +4,18 @@ from backend.orchestrator.state import Answer, Escalation, Evidence, State
 from backend.safety.policy_engine import decide
 
 MESSAGES = {
+    "retake_photo": ("Retake the photo in good light with the affected part in focus.",
+                     "अच्छी रोशनी में प्रभावित हिस्से पर फ़ोकस करके फिर से तस्वीर लें।",
+                     "चांगल्या उजेडात बाधित भाग स्पष्ट दिसेल असा फोटो पुन्हा घ्या.",
+                     "நல்ல வெளிச்சத்தில் பாதிக்கப்பட்ட பகுதி தெளிவாகத் தெரியும்படி மீண்டும் படம் எடுங்கள்.",
+                     "మంచి వెలుతురులో ప్రభావిత భాగం స్పష్టంగా కనిపించేలా మళ్లీ ఫోటో తీయండి."),
+    "photo_guidance_unavailable": (
+        "I couldn't find reliable guidance for this crop photo. An expert needs to review it.",
+        "इस फसल की तस्वीर के लिए भरोसेमंद मार्गदर्शन नहीं मिला। विशेषज्ञ से समीक्षा कराएँ।",
+        "या पिकाच्या फोटोसाठी विश्वासार्ह मार्गदर्शन मिळाले नाही. तज्ज्ञांची समीक्षा आवश्यक आहे.",
+        "இந்தப் படத்திற்கு நம்பகமான பயிர் வழிகாட்டுதல் கிடைக்கவில்லை. நிபுணர் ஆய்வு தேவை.",
+        "ఈ పంట ఫోటోకు నమ్మదగిన మార్గదర్శకం దొరకలేదు. నిపుణుడి సమీక్ష అవసరం.",
+    ),
     "facts": ("Here are the cooperative records.", "सहकारी समिति के रिकॉर्ड नीचे हैं।",
               "सहकारी संस्थेची नोंद खाली आहे.", "సహకార సంఘం రికార్డులు కింద ఉన్నాయి.", "கூட்டுறவுச் சங்கப் பதிவுகள் கீழே உள்ளன."),
     "stale_price": ("This is an older price. A current quote is unavailable.", "यह पुराना भाव है। आज का भाव उपलब्ध नहीं है।",
@@ -99,9 +111,11 @@ def build_response(state: State) -> Answer:
         handoff = [item for item in rejected if item.message in CITABLE]
         status = "rejected"
     elif escalated:
-        display, evidence, handoff, status = "escalate", [], escalated, "escalation"
+        display = "photo_guidance_unavailable" if escalated[0].message == "photo_guidance_unavailable" else "escalate"
+        evidence, handoff, status = [], escalated, "escalation"
     elif clarification:
-        display, evidence, handoff, status = "clarify", [], [], "clarification"
+        display = "retake_photo" if clarification[0].message == "retake_photo" else "clarify"
+        evidence, handoff, status = [], [], "clarification"
     else:
         display = next((item.message for item in results if item.status == "caveat"), results[0].message)
         evidence = [hit for item in results for hit in item.evidence]

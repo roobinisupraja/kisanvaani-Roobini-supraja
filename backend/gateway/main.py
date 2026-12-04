@@ -12,6 +12,10 @@ from backend.database.assistant_queries import Database, ScopeDenied, assistant_
 from backend.expert_handoff.routes import ticket_routes
 from backend.expert_handoff.service import Handoff
 from backend.gateway.assistant import answer_question
+from backend.images.errors import ImageError
+from backend.images.provider import configured_provider
+from backend.images.routes import image_http_error, image_routes
+from backend.images.service import CropImages, ImageSettings
 from backend.orchestrator.agent_router import AGENTS
 from backend.orchestrator.orchestrator import Orchestrator
 from backend.orchestrator.state import Answer, Question
@@ -22,21 +26,26 @@ from backend.voice.service import configured_voice
 BEARER = HTTPBearer(auto_error=False)
 
 
-def create_app(service=None, key=None, voice=None):
+def create_app(service=None, key=None, voice=None, image_provider=None, image_settings=None):
     @asynccontextmanager
     async def lifespan(api: FastAPI):
         api.state.key = key or signing_key()
-        with configured_voice() if voice is None else nullcontext(voice) as voice_service:
+        provider_context = configured_provider() if image_provider is None else nullcontext(image_provider)
+        voice_context = configured_voice() if voice is None else nullcontext(voice)
+        with voice_context as voice_service, provider_context as provider:
             api.state.voice = voice_service
             if service is not None:
                 api.state.service = service
                 api.state.handoff = Handoff(service.database)
+                api.state.images = CropImages(service.database, provider, image_settings or ImageSettings.from_environment())
                 yield
                 return
             engine = assistant_engine()
             try:
                 api.state.service = Orchestrator.from_environment(Database(engine))
                 api.state.handoff = Handoff(api.state.service.database)
+                api.state.images = CropImages(api.state.service.database, provider,
+                                              image_settings or ImageSettings.from_environment())
                 try:
                     yield
                 finally:
@@ -44,7 +53,7 @@ def create_app(service=None, key=None, voice=None):
             finally:
                 engine.dispose()
 
-    api = FastAPI(title="KisanVaani Assistant", version="0.5.0", lifespan=lifespan)
+    api = FastAPI(title="KisanVaani Assistant", version="0.6.0", lifespan=lifespan)
 
     def subject(request: Request, credential: HTTPAuthorizationCredentials | None = Depends(BEARER)):
         try:
@@ -58,7 +67,9 @@ def create_app(service=None, key=None, voice=None):
     def ask(question: Question, request: Request, verified_subject: str = Depends(subject)):
         try:
             return answer_question(request.app.state.service, request.app.state.handoff,
-                                   question, verified_subject)
+                                   question, verified_subject, images=request.app.state.images)
+        except ImageError as exc:
+            raise image_http_error(exc) from None
         except ScopeDenied:
             raise HTTPException(403, "Authenticated identity is not available") from None
         except SQLAlchemyError:
@@ -93,6 +104,7 @@ def create_app(service=None, key=None, voice=None):
 
     api.include_router(ticket_routes(subject))
     api.include_router(voice_routes(subject))
+    api.include_router(image_routes(subject))
     return api
 
 
