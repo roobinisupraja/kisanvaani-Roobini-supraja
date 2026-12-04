@@ -77,6 +77,24 @@ class AssistantIntegrationTests(unittest.TestCase):
         row = self.questions[qid]
         return self.service.ask(Question(text=row["question"], language=row["language"]), row["asked_as"])
 
+    def test_authenticated_dashboard_and_profile(self):
+        with TestClient(create_app(self.service, TEST_KEY)) as client:
+            def headers(subject):
+                return {"Authorization": f"Bearer {issue(subject, TEST_KEY)}"}
+
+            self.assertEqual(client.get("/api/session").status_code, 401)
+            farmer = client.get("/api/session", headers=headers("F0001"))
+            self.assertEqual(farmer.headers["cache-control"], "no-store")
+            self.assertEqual(farmer.json()["district"], "Indore")
+            self.assertNotIn("phone", farmer.json())
+            data = client.get("/api/dashboard", headers=headers("F0001")).json()
+            self.assertEqual(data["weather"]["evidence"][0]["facts"]["district"], "Indore")
+            self.assertTrue(data["market"])
+            self.assertTrue(data["schemes"])
+            staff = client.get("/api/session", headers=headers("S101")).json()
+            self.assertEqual(staff["role"], "expert")
+            self.assertEqual(client.get("/api/dashboard", headers=headers("S101")).status_code, 403)
+
     def ask(self, text, subject="F0001"):
         return self.service.ask(Question(text=text), subject)
 

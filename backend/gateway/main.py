@@ -12,6 +12,7 @@ from backend.database.assistant_queries import Database, ScopeDenied, assistant_
 from backend.expert_handoff.routes import ticket_routes
 from backend.expert_handoff.service import Handoff
 from backend.gateway.assistant import answer_question
+from backend.gateway.dashboard import dashboard_routes
 from backend.images.errors import ImageError
 from backend.images.provider import configured_provider
 from backend.images.routes import image_http_error, image_routes
@@ -53,7 +54,7 @@ def create_app(service=None, key=None, voice=None, image_provider=None, image_se
             finally:
                 engine.dispose()
 
-    api = FastAPI(title="KisanVaani Assistant", version="0.6.0", lifespan=lifespan)
+    api = FastAPI(title="KisanVaani Assistant", version="0.7.0", lifespan=lifespan)
 
     def subject(request: Request, credential: HTTPAuthorizationCredentials | None = Depends(BEARER)):
         try:
@@ -103,6 +104,7 @@ def create_app(service=None, key=None, voice=None, image_provider=None, image_se
                 "database": database, "rag": rag, "evaluation_clock": EVALUATION_NOW}
 
     api.include_router(ticket_routes(subject))
+    api.include_router(dashboard_routes(subject))
     api.include_router(voice_routes(subject))
     api.include_router(image_routes(subject))
     return api

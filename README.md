@@ -113,7 +113,7 @@ After `scripts.initialize_handoff` applies the repeatable migration, the assista
 
 Use `GET /api/escalations` and `GET /api/escalations/{ticket_id}` for lists and details. Admin assignment uses `POST /api/escalations/{ticket_id}/assign` with `expert_id`. The assigned expert can enter review with `POST /api/escalations/{ticket_id}/status` and submit a response through `POST /api/escalations/{ticket_id}/respond`. A response marks the ticket answered. The assigned expert or an admin can close it. The database locks the ticket while changing its status and records each transition and assignment in an audit table. Ticket responses keep the expert's original wording.
 
-Ticket list and detail endpoints return a localized message when a response is available. Dashboard clients can poll these endpoints for updates. Delivery is in-app through these API contracts. The current Next.js starter has no signed-in dashboard.
+Ticket list and detail endpoints return a localized message when a response is available. The support page shows current status on load and can refresh the ticket list. Delivery is in-app through these API contracts.
 
 Run `python -m unittest discover -s tests/handoff -v` with `RUN_HANDOFF_TESTS=1`, the PostgreSQL environment, and the handoff migration applied. CI runs the handoff and full assistant suites against the supplied data.
 
@@ -144,7 +144,7 @@ $env:RUN_VOICE_TESTS = '1'
 python -m unittest discover -s tests/voice -v
 ```
 
-The voice tests use synthetic WAV files and simulated provider responses. English, Hindi, Marathi, Tamil, Telugu and code-mixed language handling have mock coverage. Real speech recognition accuracy and synthesis quality need live evaluation. Browser voice recording and playback controls are pending.
+The voice tests use synthetic WAV files and simulated provider responses. English, Hindi, Marathi, Tamil, Telugu and code-mixed language handling have mock coverage. Real speech recognition accuracy and synthesis quality need live evaluation. The assistant page supports browser recording, WAV upload and audio playback.
 
 ## Crop photos
 
@@ -163,6 +163,42 @@ Pass an `image_id` with a text follow-up to `POST /api/assistant`, or as a query
 
 `IMAGE_MAX_UPLOAD_BYTES`, `IMAGE_MAX_PIXELS` and `IMAGE_MIN_SIDE` default to 5 MiB, 16 megapixels and 256 pixels. Deterministic checks cover file type, readability, sharpness, underexposure, overexposure and a simple center-color visibility heuristic. This heuristic can miss plants or affected areas under unusual lighting or backgrounds. `IMAGE_MIN_VISION_CONFIDENCE` defaults to 0.65. Provider confidence describes visual uncertainty and does not establish diagnostic accuracy or approve the answer.
 
-The Next.js `/crop-photo` page supports camera or file selection, preview, upload progress, retake instructions, cited guidance and ticket confirmation. Use a local demo farmer session token. The token stays in page memory. Set `KISANVAANI_API_ORIGIN` before running or building Next.js to change the same-origin image API proxy target. The default is `http://127.0.0.1:8000`.
+The Next.js `/crop-photo` page supports camera or file selection, preview, upload progress, retake instructions, cited guidance, photo history and ticket confirmation. Use a local demo farmer session token. The token stays in page memory. Set `KISANVAANI_API_ORIGIN` before running or building Next.js to change the same-origin API proxy target. The default is `http://127.0.0.1:8000`.
 
 For local integration tests, set `RUN_IMAGE_TESTS=1` and run `python -m unittest discover -s tests/images -v` with PostgreSQL and the Qdrant index available. The tests mock Gemini and need no API key.
+
+## Farmer dashboard
+
+Start the FastAPI application with the database, assistant role, handoff and image migrations applied. Keep the backend on port 8000 or set `KISANVAANI_API_ORIGIN` before starting Next.js. Run `npm ci` and `npm run dev` in `frontend/`, then open `http://localhost:3000`. Issue a local demo token with `python -m scripts.issue_demo_token F0001` in a server-configured shell and paste it into the sign-in form. This flow uses the existing short-lived JWT issuer. Self-service registration and password sign-in are outside this milestone.
+
+| Frontend route | Purpose |
+| --- | --- |
+| `/` | Farmer dashboard with account district, sourced weather and market snapshots, relevant schemes, recent activity and quick actions |
+| `/assistant` | Text and voice interaction, citations, safety messages and photo-linked follow-ups |
+| `/crop-photo` | Upload or capture photos, review quality and analysis history, and ask follow-up questions |
+| `/market`, `/weather`, `/schemes` | Read the available district and crop records with citations and source dates |
+| `/support` | Role-scoped tickets, responses and resolution history |
+| `/profile` | Authenticated account identity and district |
+
+`GET /api/session` resolves the profile from the verified JWT and the dataset. `GET /api/dashboard` uses the existing assistant agents and scheme table for the caller's profile. It does not create tickets. The overview uses the assignment's fixed clock and supplied sources. Current values may be unavailable for the account's crops or district.
+
+The frontend keeps the JWT, preferred UI language and up to 20 assistant turns in memory. Sign-out, expiration detected through a 401, and a full reload clear the session. The assistant API handles each new question independently. Edit the previous question to carry context forward, or attach a saved photo using the link from its analysis page. Photo and ticket histories stay in PostgreSQL.
+
+Farmers see their own views and have no ticket assignment controls. Assigned experts can move permitted tickets into review, respond and close answered tickets. District officers can read tickets in their own district. Admins can assign eligible experts by staff ID and close answered tickets. The backend remains authoritative for every read and mutation. Pending Marathi tickets display the roster limitation.
+
+The navigation, common labels and answer selection support English, Hindi, Marathi, Tamil and Telugu. Untranslated auxiliary prompts, source names and field labels use an English fallback. Expert responses keep the submitted wording.
+
+### Browser verification
+
+Open `/assistant` on localhost or HTTPS. Select **Record question**, grant microphone access, speak, stop recording, and select **Send audio**. The browser records at most 25 seconds and packages mono 16-bit WAV at 16 kHz. Deny microphone permission to check the WAV upload and text fallback. Answer audio uses native playback controls. Sarvam is required for real transcription and synthesis. A separate Gemini key is needed for live crop photo observations.
+
+Run browser tests against mocked API responses after building the frontend.
+
+```powershell
+npm ci
+npx playwright install chromium
+npm run build
+npm test
+```
+
+Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a local Chrome or Chromium binary if using an existing installation.
