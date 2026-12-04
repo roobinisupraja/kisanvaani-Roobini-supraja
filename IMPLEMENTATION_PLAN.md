@@ -1,7 +1,7 @@
 # Implementation Plan
 
 - [x] Inspect workspace, brief, dataset README, CSV schemas, manifest, feed inventory, supplied evaluation rows and image samples.
-- [ ] Finish foundation. Apply the PostgreSQL schema, ingest and re-ingest all tables, and verify constraints and data quality findings. Schema and importer are drafted.
+- [x] Apply the PostgreSQL schema, verify all 17 imported tables, and test repeat ingestion, foreign keys, and database privacy.
 - [ ] Extract document text and OCR the scanned PDF. Index current versions for multilingual retrieval.
 - [ ] Deliver a Hindi market or order flow with structured evidence, safety validation, STT and TTS.
 - [ ] Implement all seven specialist agents and independent safety validation.

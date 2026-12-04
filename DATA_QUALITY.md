@@ -14,4 +14,4 @@ The supplied dataset is synthetic and is preserved as supplied. The evaluation c
 | `orders.csv`, `insurance_claims.csv`, `subsidy_applications.csv`, `ledger.csv` | Delivery dates, claim assessments, subsidy disbursements and ledger references may be absent. | Store blank optional fields as NULL. Preserve blank versus zero. |
 | `msp_procurement.csv` | Several commodities lack a cooperative procurement rate. | Preserve NULL for the absent rates. Keep synthetic MSP and cooperative rates separate. |
 
-Initial inspection covered all headers and candidate primary keys. The importer reports malformed rows, violated database constraints and conflicting primary keys by filename and line number. PostgreSQL execution and application-level data-quality checks are tracked in the implementation plan.
+The live PostgreSQL audit matched each table's row count to its source CSV. The data validation script returned two warnings for the stale Erode price and archived drip circular, and no errors. The importer reports malformed rows, violated database constraints and conflicting primary keys by filename and line number.

@@ -87,8 +87,11 @@ def ingest_table(connection: Connection, table: Table, source: Path) -> Summary:
             try:
                 row = convert_row(table, raw)
                 with connection.begin_nested():
-                    statement = insert(table).values(row).on_conflict_do_nothing(index_elements=keys)
-                    if connection.execute(statement).rowcount == 1:
+                    statement = (
+                        insert(table).values(row).on_conflict_do_nothing(index_elements=keys)
+                        .returning(table.c[keys[0]])
+                    )
+                    if connection.execute(statement).scalar_one_or_none() is not None:
                         summary.inserted += 1
                         continue
                     filters = [table.c[key] == row[key] for key in keys]
