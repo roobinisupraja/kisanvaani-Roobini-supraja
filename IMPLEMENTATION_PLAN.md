@@ -4,7 +4,7 @@
 - [x] Apply the PostgreSQL schema, verify all 17 imported tables, and test repeat ingestion, foreign keys, and database privacy.
 - [x] Extract all 12 knowledge documents, OCR the scanned circular, and verify multilingual, version-aware Qdrant retrieval and citations.
 - [ ] Deliver a Hindi market or order flow with structured evidence, safety validation, STT and TTS.
-- [ ] Implement all seven specialist agents and independent safety validation.
+- [x] Implement all seven specialist agents, the LangGraph workflow, the independent response gate, and the authenticated text API.
 - [ ] Integrate JWT roles, verify database row-level security, and implement expert tickets.
 - [ ] Complete multilingual voice, image quality and model integration, and responsive role dashboards.
 - [ ] Dockerize and verify startup, then add CI, Terraform and cost estimates.

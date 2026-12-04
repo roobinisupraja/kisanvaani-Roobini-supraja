@@ -55,3 +55,43 @@ python -m unittest discover -s tests/rag -v
 ```
 
 See [the implementation checklist](IMPLEMENTATION_PLAN.md) for incomplete phases.
+
+## Multi-agent assistant API
+
+The assistant uses a LangGraph state machine. Routing detects intent, language and target scope. Specialist agents read typed PostgreSQL queries, the bundled feeds, or current Qdrant documents. An independent safety node validates sources, evidence confidence and private ownership before response rendering.
+
+| Agent | Evidence and scope |
+| --- | --- |
+| Market | Mandi prices, comparisons and cooperative procurement; stale-feed records are identified as historical |
+| Supply chain | Scoped orders and bookings, depot inventory and cold storage availability |
+| Finance | Scoped loans, ledger and insurance claims; decisions requiring advice go to the cooperative |
+| Weather | Fixed-clock district forecasts with source timestamp and TTL checks |
+| Inputs | Chemical aliases, crop limits, dose units, harvest intervals, seasonal limits and rain risk |
+| Crop health | Crop-filtered current documents with section and page citations; symptoms require confirmation before treatment |
+| Schemes | Current eligibility documents and scoped subsidy applications |
+
+The onion question combines market and storage facts. Order payment questions resolve the order first and then query the ledger by that order reference. Unavailable data or conflicting evidence results in an escalation or clarification. The API returns pending handoff data for escalation; the expert ticket service is a later milestone. Numeric facts come from structured records or mock feeds. Scheme documents provide qualitative rules and citations. The assistant leaves individualized eligibility unresolved when title, lease or subsidy history is missing.
+
+The text router uses deterministic language and keyword matching in English, Hindi, Marathi, Telugu and Tamil, with basic Romanized Hindi support. Multilingual E5 embeddings handle semantic document retrieval. The assistant uses fixed response templates for grounded facts and safety outcomes. Voice, image analysis, additional language coverage and real-time weather services are future work. Spray requests cannot yield a positive application recommendation. The weather check can flag rain risk, but the supplied forecast cannot establish a precise safe application window.
+
+With PostgreSQL and the Qdrant knowledge collection ready, load `DATABASE_URL` and the RAG settings into the process environment. Install and start the API.
+
+```powershell
+python -m pip install -r backend/requirements-assistant.txt
+python -m scripts.initialize_assistant
+python -m uvicorn backend.gateway.main:app --host 127.0.0.1 --port 8000
+```
+
+Set `JWT_SECRET_KEY` to a random secret of at least 32 bytes before startup. For a local test shell, assign `$env:JWT_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(36))"` and keep the server and test client on the same value. `scripts.initialize_assistant` uses the owner URL to grant the non-login assistant role access to the dataset. For deployment, set `ASSISTANT_DATABASE_URL` to a dedicated login granted membership in `kisanvaani_assistant`. Each request uses `SET LOCAL ROLE` and transaction-local identity settings. The backend reloads role and district from PostgreSQL using the verified JWT subject.
+
+- `POST /api/assistant` uses a bearer token and accepts `text`, optional `language` and optional `farmer_id`. Responses include the outcome, answer language, agent routes, evidence with citations, confidence, safety status and any pending escalation.
+- `GET /api/agents/health` lists configured agents and safety validation. `GET /api/status` checks PostgreSQL and Qdrant. Swagger is at `/docs`.
+- For local demo use on the synthetic dataset, assign a short-lived token with `$token = python -m scripts.issue_demo_token F0001`. Example: `Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/assistant -Headers @{Authorization = "Bearer $token"} -ContentType application/json -Body '{"text":"Soybean price in Indore","language":"hi"}'`.
+- Use `ASSISTANT_MIN_CONFIDENCE` for the evidence gate. Set `ASSISTANT_RAG_ENABLED=0` to run without embeddings and Qdrant. Document-dependent questions will escalate.
+
+Run the assistant tests with the supplied dataset, PostgreSQL assistant role, and indexed Qdrant collection.
+
+```powershell
+$env:RUN_ASSISTANT_TESTS = '1'
+python -m unittest discover -s tests/assistant -v
+```

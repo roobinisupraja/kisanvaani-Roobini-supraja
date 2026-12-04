@@ -2,7 +2,7 @@
 
 The evaluation clock is `2026-12-01T21:30:00+05:30`.
 
-The supplied evaluation set contains 54 cases. No assistant evaluation cases have been executed yet. Application-level correctness, language, citations, safety and escalation results are pending.
+The supplied evaluation set contains 54 cases. Milestone 3 ran a text routing diagnostic and a targeted suite. Formal scoring with language, voice and photo checks is pending.
 
 ## Database verification
 
@@ -40,3 +40,14 @@ All 12 documents were indexed in Qdrant 1.20.3. The collection held 66 passages,
 - Normal search returned the 2026 circular with version 2 and physical page 1. Audit search could retrieve the 2025 circular with version 1 and its OCR source marker.
 - The filtered turmeric query returned insufficient evidence. An unfiltered turmeric query could match another crop guide, so caller-supplied crop scope is important.
 - The PostgreSQL integration test passed again. Qdrant was run as a native Windows server. The Compose service was added for container deployments, which were outside the local test run.
+
+## Assistant and safety verification
+
+21 assistant tests passed against local PostgreSQL and Qdrant. The 11 RAG regression tests and the PostgreSQL ingestion/privacy regression test also passed. A live Uvicorn run returned a ready status, exposed the OpenAPI document, and served a signed Hindi market request with evidence from PostgreSQL.
+
+All 54 supplied question texts completed the routing diagnostic. The orchestrator produced 25 answers, 10 caveats, 9 escalations and 10 rejections. These counts describe routing outcomes. Scoring expected facts, citations and media inputs is pending.
+
+- Verified all seven specialist routes, including market citations, stale prices, weather, crop document citations, stock and restocking, orders, loans, insurance, eligibility and subsidy applications.
+- Verified market and storage composition for onions and exact order-reference joins for order-linked ledger questions.
+- Verified rejection of banned aliases and canonical names, unsafe doses, unauthorized private requests and expired credentials. Checked an allowed same-district finance request, Nashik's rain warning and failure-driven escalation without evidence.
+- Crop guidance reports relevant sources and directs symptom confirmation. Eligibility reports current conditions and leaves individual entitlement unresolved when the evidence is incomplete. Pending escalation requests are structured for future handoff.
