@@ -30,3 +30,13 @@ The integration test passed in a transaction-scoped test schema. A fresh import 
 | dose_limits | 12 | 12 |
 | glossary | 32 | 32 |
 | **Total** | **983** | **983** |
+
+## Knowledge and retrieval verification
+
+All 12 documents were indexed in Qdrant 1.20.3. The collection held 66 passages, including two from the archived circular OCR. Repeat ingestion reported 66 unchanged, zero inserted and zero removed. The local tests used the 384-dimensional quantized multilingual E5-small checkpoint and Tesseract via its WebAssembly build. The downloaded model and tokenizer hashes matched the pinned revision.
+
+- Eleven RAG tests passed. They covered extraction in every supplied format, OCR, chunk boundaries, deduplication, embeddings, Qdrant insertion, re-ingestion and replacement, archive filtering, citations and insufficient evidence. The optional HTTP embedding provider was tested against a mock response.
+- Hindi, Marathi, Tamil and Telugu crop insurance questions retrieved the English claims guide with the finance filter. English crop questions retrieved the Marathi onion and Hindi soybean PDFs with crop filters and one-based page citations.
+- Normal search returned the 2026 circular with version 2 and physical page 1. Audit search could retrieve the 2025 circular with version 1 and its OCR source marker.
+- The filtered turmeric query returned insufficient evidence. An unfiltered turmeric query could match another crop guide, so caller-supplied crop scope is important.
+- The PostgreSQL integration test passed again. Qdrant was run as a native Windows server. The Compose service was added for container deployments, which were outside the local test run.

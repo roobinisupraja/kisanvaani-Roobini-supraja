@@ -2,7 +2,7 @@
 
 - [x] Inspect workspace, brief, dataset README, CSV schemas, manifest, feed inventory, supplied evaluation rows and image samples.
 - [x] Apply the PostgreSQL schema, verify all 17 imported tables, and test repeat ingestion, foreign keys, and database privacy.
-- [ ] Extract document text and OCR the scanned PDF. Index current versions for multilingual retrieval.
+- [x] Extract all 12 knowledge documents, OCR the scanned circular, and verify multilingual, version-aware Qdrant retrieval and citations.
 - [ ] Deliver a Hindi market or order flow with structured evidence, safety validation, STT and TTS.
 - [ ] Implement all seven specialist agents and independent safety validation.
 - [ ] Integrate JWT roles, verify database row-level security, and implement expert tickets.

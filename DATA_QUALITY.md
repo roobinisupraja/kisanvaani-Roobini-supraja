@@ -15,3 +15,10 @@ The supplied dataset is synthetic and is preserved as supplied. The evaluation c
 | `msp_procurement.csv` | Several commodities lack a cooperative procurement rate. | Preserve NULL for the absent rates. Keep synthetic MSP and cooperative rates separate. |
 
 The live PostgreSQL audit matched each table's row count to its source CSV. The data validation script returned two warnings for the stale Erode price and archived drip circular, and no errors. The importer reports malformed rows, violated database constraints and conflicting primary keys by filename and line number.
+
+## Knowledge extraction
+
+- The manifest matched all 12 discovered documents. The corpus contains five text PDFs, one scanned PDF, three DOCX files and three Markdown files. Ten documents are English, one Hindi, and one Marathi.
+- The 2025 drip circular has no searchable text layer. Tesseract recovered its title and key passages from page 1. Scan noise produced stray characters and some distorted words. The OCR excerpts carry an extraction-method label and are available only through explicit audit retrieval. Use the source image when exact wording matters.
+- Some Devanagari PDF headings contain joined words because of the PDF text layout. The extractor preserves the text as supplied, joins consecutive heading lines, and retains the manifest title. The affected documents were retained and retrieval was verified with the English crop query examples.
+- PDF page numbers are physical, one-based pages. DOCX and Markdown are cited by section because those formats do not provide stable page numbers.
