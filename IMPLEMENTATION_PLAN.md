@@ -8,7 +8,8 @@
 - [x] Integrate JWT-scoped expert tickets, verify ticket row-level security, and test assignment, resolution and audit history. Prepare the dashboard API contracts.
 - [x] Implement the authenticated multilingual voice API, code-mixed handling, provider abstraction, safe playback and text fallback. Verify with mocked providers and live local HTTP.
 - [x] Implement owner-scoped crop photo upload and history, deterministic retake checks, configurable vision observations, cited guidance, and the crop photo UI. Verify with mocked vision and live local HTTP.
-- [ ] Verify vision with real field photos and live provider credentials. Complete role dashboards and browser recording and playback controls.
+- [x] Build and verify the farmer dashboard, role-scoped support views, browser recording and playback, and photo history.
+- [ ] Verify vision with real field photos and live provider credentials.
 - [ ] Dockerize and verify startup, then add CI, Terraform and cost estimates.
 - [ ] Run all 54 evaluation cases and record actual outcomes.
 - [ ] Verify a fresh clone and prepare the submission demo.

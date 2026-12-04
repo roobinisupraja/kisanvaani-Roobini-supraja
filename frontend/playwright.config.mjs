@@ -15,7 +15,7 @@ export default defineConfig({
       args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
     },
   },
-  webServer: {
+  webServer: process.env.PLAYWRIGHT_EXTERNAL_SERVER === '1' ? undefined : {
     command: 'node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port ' + port,
     url: baseURL,
     reuseExistingServer: false,

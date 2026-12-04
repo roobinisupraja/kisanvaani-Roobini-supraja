@@ -202,3 +202,6 @@ npm test
 ```
 
 Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a local Chrome or Chromium binary if using an existing installation.
+To manage the test server yourself, start the production frontend on the loopback port selected by `PLAYWRIGHT_PORT` and run the suite with `PLAYWRIGHT_EXTERNAL_SERVER=1`.
+
+The browser suite uses mocked API responses and a synthetic microphone to verify recording and playback. Testing with a physical microphone or camera and live speech or vision providers remains separate.

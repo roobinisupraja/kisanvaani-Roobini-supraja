@@ -15,7 +15,7 @@ export function Dashboard() {
 
 function StaffWelcome() {
   const { t, profile } = useSession();
-  return <><h1>{t('welcome')}, {profile.name}</h1><Link className="button" href="/support">{t('support')}</Link></>;
+  return <><h1>{t('welcome')}</h1><p>{profile.name}</p><Link className="button" href="/support">{t('support')}</Link></>;
 }
 
 function FarmerDashboard() {
@@ -28,7 +28,8 @@ function FarmerDashboard() {
   return <>
     <section className="hero">
       <p>{profile.district}</p>
-      <h1>{t('welcome')}, {profile.name}</h1>
+      <h1>{t('welcome')}</h1>
+      <p>{profile.name}</p>
       <div className="actions">
         <Link className="button" href="/assistant">{t('ask')}</Link>
         <Link className="button subtle" href="/assistant#voice">{t('speak')}</Link>

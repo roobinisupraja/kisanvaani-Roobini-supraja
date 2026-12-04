@@ -84,7 +84,8 @@ test('protected routes, sign-in, dashboard data and logout', async ({ page }) =>
   await expect(page.getByRole('alert').filter({hasText:'Valid bearer token required'})).toBeVisible();
   await page.getByLabel('Session token').fill('test-session');
   await page.getByRole('button', {name:'Sign in'}).click();
-  await expect(page.getByRole('heading', {name:'Welcome, Test Account'})).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Welcome', exact:true})).toBeVisible();
+  await expect(page.locator('.topbar-name')).toContainText('Test Account');
   await expect(page.getByText('29.6 °C')).toBeVisible();
   await expect(page.getByText('4850', {exact:true})).toBeVisible();
   await expect(page.getByText(/indore.json/)).toBeVisible();
@@ -94,6 +95,7 @@ test('protected routes, sign-in, dashboard data and logout', async ({ page }) =>
 
   await expect(page.getByRole('heading', {name:'Sign in'})).toBeVisible();
   await expect(page.locator('.topbar-name')).toHaveCount(0);
+  await expect(page.getByText('Test Account')).toHaveCount(0);
   await expect(page.getByRole('button', {name:'Sign out'})).toHaveCount(0);
 });
 

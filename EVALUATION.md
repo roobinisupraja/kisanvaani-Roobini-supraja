@@ -74,3 +74,10 @@ All 64 local tests passed, with zero failures (11 image, 12 voice, 21 assistant,
 - Mocked vision observations retrieved a real Qdrant crop guide. Image tests also verified uncertain or unsuitable photos, unsupported turmeric guidance, banned-chemical rejection, real escalation and ticket creation, cross-farmer denial, and text and voice follow-ups.
 - Live Uvicorn and Next.js HTTP verified the photo page, an authenticated upload through the same-origin proxy, unauthorized image access denial, no-key escalation and analysis history. Physical camera capture was outside this test.
 - Gemini's request and response contract was exercised with mocked HTTP. No live Gemini calls were made. The seasonal and regional accuracy of vision observations was not measured.
+
+## Dashboard verification
+
+- The Next.js production build passed. Ten Playwright tests passed in Chrome with mocked application APIs. Coverage included the sign-in gate, logout and expiration, dashboard data, Marathi language selection, photo-linked assistant follow-ups, upload and history, all four role views, and a 375 px viewport. Browser microphone tests used simulated denial and a synthetic input device. Chrome decoded and played the supplied WAV response.
+- A separate live Chrome smoke test ran against production Next.js, Uvicorn, PostgreSQL and Qdrant. It verified the protected entry, JWT sign-in, sourced dashboard, cited market reply, safety ticket creation and tracking, crop photo upload, and logout. Requests from a second farmer received HTTP 404 for the first farmer's image and ticket. The smoke test's records were removed afterward.
+- Live Sarvam and Gemini calls and physical microphone or camera hardware were outside this run. Sign-in remains demo-token based, and assistant history stays in browser memory.
+- The full backend regression run passed all 65 tests (22 assistant, 11 image, 12 voice, 8 handoff/safety, 1 PostgreSQL and 11 RAG).
