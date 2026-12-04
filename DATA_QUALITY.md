@@ -1,0 +1,17 @@
+# Data Quality
+
+The supplied dataset is synthetic and is preserved as supplied. The evaluation clock is `2026-12-01T21:30:00+05:30`.
+
+| Source | Finding | Disposition |
+| --- | --- | --- |
+| `staff.csv` | 13 rows are present. The pack README describes 14. | Retain the supplied rows. Do not create an account to match the README. |
+| `prices_latest.json` | The Erode groundnut record is dated 24 November and carries the stale marker. | Retain for historical use. Market integration must qualify its date and freshness. |
+| `knowledge/manifest.csv` | The 2025 drip circular is scanned and superseded by the 2026 circular. | Keep both files. OCR the archived copy and exclude it from active answers about current policy. |
+| `chemicals.csv` | The alias list includes the banned-product alias `lal dawa`. | Retain the UTF-8 aliases as an array. Safety integration must resolve aliases before advice. |
+| `knowledge/manifest.csv` | Crop guidance omits turmeric. | Escalate unsupported turmeric disease questions when the assistant is integrated. |
+| `feeds/weather/nashik.json` | The 2 December forecast contains 80% rain probability. | Retain the forecast. The spraying safety service must check it. |
+| `depot_inventory.csv` | Restock dates are blank for 115 rows. Zero-stock rows can have future restock dates. | Store blank dates as NULL and retain zero stock as a meaningful value. |
+| `orders.csv`, `insurance_claims.csv`, `subsidy_applications.csv`, `ledger.csv` | Delivery dates, claim assessments, subsidy disbursements and ledger references may be absent. | Store blank optional fields as NULL. Preserve blank versus zero. |
+| `msp_procurement.csv` | Several commodities lack a cooperative procurement rate. | Preserve NULL for the absent rates. Keep synthetic MSP and cooperative rates separate. |
+
+Initial inspection covered all headers and candidate primary keys. The importer reports malformed rows, violated database constraints and conflicting primary keys by filename and line number. PostgreSQL execution and application-level data-quality checks are tracked in the implementation plan.
