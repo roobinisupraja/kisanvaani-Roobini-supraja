@@ -70,7 +70,7 @@ The assistant uses a LangGraph state machine. Routing detects intent, language a
 | Crop health | Crop-filtered current documents with section and page citations; symptoms require confirmation before treatment |
 | Schemes | Current eligibility documents and scoped subsidy applications |
 
-The onion question combines market and storage facts. Order payment questions resolve the order first and then query the ledger by that order reference. Unavailable data or conflicting evidence results in an escalation or clarification. The API returns pending handoff data for escalation; the expert ticket service is a later milestone. Numeric facts come from structured records or mock feeds. Scheme documents provide qualitative rules and citations. The assistant leaves individualized eligibility unresolved when title, lease or subsidy history is missing.
+The onion question combines market and storage facts. Order payment questions resolve the order first and then query the ledger by that order reference. Unavailable data or conflicting evidence results in escalation or clarification. Numeric facts come from structured records or mock feeds. Scheme documents provide qualitative rules and citations. The assistant leaves individualized eligibility unresolved when title, lease or subsidy history is missing.
 
 The text router uses deterministic language and keyword matching in English, Hindi, Marathi, Telugu and Tamil, with basic Romanized Hindi support. Multilingual E5 embeddings handle semantic document retrieval. The assistant uses fixed response templates for grounded facts and safety outcomes. Voice, image analysis, additional language coverage and real-time weather services are future work. Spray requests cannot yield a positive application recommendation. The weather check can flag rain risk, but the supplied forecast cannot establish a precise safe application window.
 
@@ -79,12 +79,13 @@ With PostgreSQL and the Qdrant knowledge collection ready, load `DATABASE_URL` a
 ```powershell
 python -m pip install -r backend/requirements-assistant.txt
 python -m scripts.initialize_assistant
+python -m scripts.initialize_handoff
 python -m uvicorn backend.gateway.main:app --host 127.0.0.1 --port 8000
 ```
 
 Set `JWT_SECRET_KEY` to a random secret of at least 32 bytes before startup. For a local test shell, assign `$env:JWT_SECRET_KEY = python -c "import secrets; print(secrets.token_urlsafe(36))"` and keep the server and test client on the same value. `scripts.initialize_assistant` uses the owner URL to grant the non-login assistant role access to the dataset. For deployment, set `ASSISTANT_DATABASE_URL` to a dedicated login granted membership in `kisanvaani_assistant`. Each request uses `SET LOCAL ROLE` and transaction-local identity settings. The backend reloads role and district from PostgreSQL using the verified JWT subject.
 
-- `POST /api/assistant` uses a bearer token and accepts `text`, optional `language` and optional `farmer_id`. Responses include the outcome, answer language, agent routes, evidence with citations, confidence, safety status and any pending escalation.
+- `POST /api/assistant` uses a bearer token and accepts `text`, optional `language` and optional `farmer_id`. Responses include the outcome, answer language, agent routes, cited evidence, confidence and safety decisions. For a farmer escalation, the response includes a persisted ticket reference, status and localized confirmation.
 - `GET /api/agents/health` lists configured agents and safety validation. `GET /api/status` checks PostgreSQL and Qdrant. Swagger is at `/docs`.
 - For local demo use on the synthetic dataset, assign a short-lived token with `$token = python -m scripts.issue_demo_token F0001`. Example: `Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/assistant -Headers @{Authorization = "Bearer $token"} -ContentType application/json -Body '{"text":"Soybean price in Indore","language":"hi"}'`.
 - Use `ASSISTANT_MIN_CONFIDENCE` for the evidence gate. Set `ASSISTANT_RAG_ENABLED=0` to run without embeddings and Qdrant. Document-dependent questions will escalate.
@@ -95,3 +96,22 @@ Run the assistant tests with the supplied dataset, PostgreSQL assistant role, an
 $env:RUN_ASSISTANT_TESTS = '1'
 python -m unittest discover -s tests/assistant -v
 ```
+
+## Expert handoff and safety
+
+Every specialist result passes a deterministic gate. Decisions carry a code, reason and any validated supporting citations. The code is one of `APPROVED`, `APPROVED_WITH_CAVEAT`, `REJECTED`, `NEEDS_CLARIFICATION` or `ESCALATION_REQUIRED`. The gate cross-checks document versions against the manifest and forecast values against the fixed-clock feed. Discarded private facts and raw document passages are excluded from ticket evidence.
+
+After `scripts.initialize_handoff` applies the repeatable migration, the assistant API saves qualifying farmer escalations. Matching requires the dataset's expert role, domain, assigned district when present, and requested language. Romanized Hindi uses the Hindi language qualification. The pack has no availability indicator, so assignments use a deterministic staff order among qualified experts. A ticket remains pending when no recorded expert matches.
+
+| Authenticated role | Ticket access |
+| --- | --- |
+| Farmer | Own tickets and resolution messages |
+| Expert | Assigned tickets in the expert's domain and district; review and respond |
+| Field officer | Read tickets for their district |
+| Admin | Read and manage assignments; close answered tickets |
+
+Use `GET /api/escalations` and `GET /api/escalations/{ticket_id}` for lists and details. Admin assignment uses `POST /api/escalations/{ticket_id}/assign` with `expert_id`. The assigned expert can enter review with `POST /api/escalations/{ticket_id}/status` and submit a response through `POST /api/escalations/{ticket_id}/respond`. A response marks the ticket answered. The assigned expert or an admin can close it. The database locks the ticket while changing its status and records each transition and assignment in an audit table. Ticket responses keep the expert's original wording.
+
+Ticket list and detail endpoints return a localized message when a response is available. Dashboard clients can poll these endpoints for updates. Delivery is in-app through these API contracts. The current Next.js starter has no signed-in dashboard.
+
+Run `python -m unittest discover -s tests/handoff -v` with `RUN_HANDOFF_TESTS=1`, the PostgreSQL environment, and the handoff migration applied. CI runs the handoff and full assistant suites against the supplied data.

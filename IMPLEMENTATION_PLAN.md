@@ -5,7 +5,7 @@
 - [x] Extract all 12 knowledge documents, OCR the scanned circular, and verify multilingual, version-aware Qdrant retrieval and citations.
 - [ ] Deliver a Hindi market or order flow with structured evidence, safety validation, STT and TTS.
 - [x] Implement all seven specialist agents, the LangGraph workflow, the independent response gate, and the authenticated text API.
-- [ ] Integrate JWT roles, verify database row-level security, and implement expert tickets.
+- [x] Integrate JWT-scoped expert tickets, verify ticket row-level security, and test assignment, resolution and audit history. Prepare the dashboard API contracts.
 - [ ] Complete multilingual voice, image quality and model integration, and responsive role dashboards.
 - [ ] Dockerize and verify startup, then add CI, Terraform and cost estimates.
 - [ ] Run all 54 evaluation cases and record actual outcomes.

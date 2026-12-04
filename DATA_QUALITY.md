@@ -22,3 +22,7 @@ The live PostgreSQL audit matched each table's row count to its source CSV. The 
 - The 2025 drip circular has no searchable text layer. Tesseract recovered its title and key passages from page 1. Scan noise produced stray characters and some distorted words. The OCR excerpts carry an extraction-method label and are available only through explicit audit retrieval. Use the source image when exact wording matters.
 - Some Devanagari PDF headings contain joined words because of the PDF text layout. The extractor preserves the text as supplied, joins consecutive heading lines, and retains the manifest title. The affected documents were retained and retrieval was verified with the English crop query examples.
 - PDF page numbers are physical, one-based pages. DOCX and Markdown are cited by section because those formats do not provide stable page numbers.
+
+## Expert assignment
+
+The supplied staff records contain expert domains and supported languages. They have no availability schedule and leave the experts' district field blank. Matching treats blank as no district restriction, requires the recorded language and domain, and orders equally suitable candidates by staff ID. No expert in the supplied records lists Marathi. Marathi tickets therefore remain pending unless the staff data gains a qualified match. The original staff CSV is preserved.

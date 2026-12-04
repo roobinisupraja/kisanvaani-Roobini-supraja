@@ -1,6 +1,7 @@
 """Check evidence source classes, private ownership and consistent facts."""
 
 from backend.orchestrator.state import Actor, AgentResult
+from backend.safety.evidence_validator import document_problem, forecast_problem
 
 PRIVATE = {"farmers", "orders", "loans", "ledger", "insurance_claims", "storage_bookings", "subsidy_applications"}
 SOURCES = {
@@ -10,7 +11,7 @@ SOURCES = {
 }
 
 
-def problem(result: AgentResult, actor: Actor, target: str | None, threshold: float):
+def problem(result: AgentResult, actor: Actor, target: str | None, threshold: float, *, expected_scope=None):
     if not result.evidence:
         return "missing_evidence"
     seen = {}
@@ -28,10 +29,14 @@ def problem(result: AgentResult, actor: Actor, target: str | None, threshold: fl
             if not ((result.domain == "market" and path == "feeds/prices_latest.json")
                     or (result.domain in {"weather", "inputs"} and path.startswith("feeds/weather/"))):
                 return "invalid_source"
+            if path.startswith("feeds/weather/") and forecast_problem(item, expected_scope):
+                return "invalid_forecast"
         elif path.startswith("knowledge/"):
-            if (result.domain not in {"crop_health", "schemes"} or item.facts
-                    or item.source.version is None or not item.source.section):
+            if result.domain not in {"crop_health", "schemes"}:
                 return "invalid_source"
+            issue = document_problem(item, result.domain)
+            if issue:
+                return issue
         else:
             return "invalid_source"
         if item.score < threshold:

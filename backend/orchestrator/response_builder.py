@@ -1,6 +1,7 @@
 """Render only approved results using localized messages."""
 
 from backend.orchestrator.state import Answer, Escalation, Evidence, State
+from backend.safety.policy_engine import decide
 
 MESSAGES = {
     "facts": ("Here are the cooperative records.", "सहकारी समिति के रिकॉर्ड नीचे हैं।",
@@ -114,7 +115,7 @@ def build_response(state: State) -> Answer:
         answer=message, outcome=outcome,
         language=language, domains=state["domains"], evidence=evidence,
         confidence=min((hit.score for hit in evidence), default=0) if status == "approved" else 0,
-        safety_status=status,
+        safety_status=status, safety_decisions=[decide(item) for item in results],
         escalation=Escalation(domains=list(dict.fromkeys(item.domain for item in handoff)),
                               reasons=list(dict.fromkeys(item.message for item in handoff)),
                               language=language) if handoff else None,

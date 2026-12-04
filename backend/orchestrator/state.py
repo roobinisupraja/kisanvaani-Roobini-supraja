@@ -3,8 +3,9 @@
 from datetime import date as Date, datetime as DateTime
 from decimal import Decimal
 from typing import Literal, TypedDict
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Language = Literal["en", "hi", "mr", "te", "ta", "hi-en"]
 Value = str | int | float | Decimal | Date | DateTime | bool | None
@@ -15,6 +16,13 @@ class Question(BaseModel):
     text: str = Field(min_length=1, max_length=1500)
     language: Language | None = None
     farmer_id: str | None = Field(default=None, pattern=r"^F[0-9]{4}$")
+
+    @field_validator("text")
+    @classmethod
+    def check_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Question must contain text")
+        return value
 
 
 class Actor(BaseModel):
@@ -48,10 +56,20 @@ class AgentResult(BaseModel):
 
 
 class Escalation(BaseModel):
-    status: Literal["pending_handoff"] = "pending_handoff"
+    status: Literal["pending_handoff", "ticket_created"] = "pending_handoff"
     domains: list[str]
     reasons: list[str]
     language: Language
+    ticket_id: UUID | None = None
+    ticket_status: Literal["PENDING", "ASSIGNED"] | None = None
+    message: str | None = None
+
+
+class SafetyDecision(BaseModel):
+    domain: str
+    code: Literal["APPROVED", "APPROVED_WITH_CAVEAT", "REJECTED", "NEEDS_CLARIFICATION", "ESCALATION_REQUIRED"]
+    reason: str
+    sources: list[Source] = Field(default_factory=list)
 
 
 class Answer(BaseModel):
@@ -63,6 +81,7 @@ class Answer(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
     confidence: float = Field(ge=0, le=1)
     escalation: Escalation | None = None
+    safety_decisions: list[SafetyDecision] = Field(default_factory=list)
 
 
 class State(TypedDict, total=False):

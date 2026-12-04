@@ -1,0 +1,51 @@
+"""Verify document references and forecast data against their source metadata."""
+
+from datetime import date
+from functools import lru_cache
+
+from backend.feeds.mock import weather
+from backend.rag.document_loader import read_manifest
+from backend.shared.clock import EVALUATION_NOW
+
+
+@lru_cache(maxsize=1)
+def knowledge_manifest():
+    return {document.doc_id: document for document in read_manifest()}
+
+
+def document_problem(item, domain):
+    source = item.source
+    documents = knowledge_manifest()
+    document = documents.get(source.record)
+    if (document is None or document.path != source.path or document.version != source.version
+            or source.date != document.effective_from or domain not in document.domains
+            or not source.section or item.facts):
+        return "invalid_source"
+    today = EVALUATION_NOW.date()
+    if document.effective_from > today or (
+        document.superseded_by and documents[document.superseded_by].effective_from <= today
+    ):
+        return "outdated_document"
+    if document.format.endswith("pdf") and (source.page is None or source.page < 1):
+        return "invalid_source"
+    return None
+
+
+def forecast_problem(item, expected_scope=None):
+    try:
+        district = item.facts["district"]
+        day = date.fromisoformat(str(item.facts["date"]))
+    except (KeyError, ValueError):
+        return "invalid_forecast"
+    if not isinstance(district, str) or expected_scope and (district, day) != expected_scope:
+        return "invalid_forecast"
+    result = weather(district, day)
+    if result is None:
+        return "invalid_forecast"
+    filename, fetched, record = result
+    if (item.source.path != f"feeds/weather/{filename}" or item.source.date != fetched
+            or item.source.record != f"{district}/{day}"):
+        return "invalid_forecast"
+    expected = {key: value for key, value in record.items() if key != "hourly_rain_probability_pct"}
+    expected["district"] = district
+    return None if item.facts == expected else "invalid_forecast"

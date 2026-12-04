@@ -31,8 +31,8 @@ class Database:
             self.tables.reflect(bind=connection, only=READABLE_TABLES, resolve_fks=False)
 
     @contextmanager
-    def session(self, subject: str):
-        with self.engine.connect() as connection:
+    def session(self, subject: str, *, write: bool = False):
+        with (self.engine.begin() if write else self.engine.connect()) as connection:
             connection.exec_driver_sql("SET LOCAL ROLE kisanvaani_assistant")
             queries = Queries(connection, self.tables.tables)
             yield queries, queries.identify(subject)

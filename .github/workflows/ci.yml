@@ -1,4 +1,4 @@
-name: Foundation checks
+name: Foundation, safety and privacy checks
 on: [push, pull_request]
 
 jobs:
@@ -16,9 +16,14 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres -d kisanvaani_test"
           --health-interval 5s --health-timeout 3s --health-retries 12
+      qdrant:
+        image: qdrant/qdrant:v1.20.3
+        ports:
+          - 6333:6333
     env:
       DATABASE_URL: postgresql+psycopg://postgres:ci-only@localhost:5432/kisanvaani_test
       RUN_POSTGRES_TESTS: "1"
+      HF_HUB_DISABLE_XET: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,6 +32,19 @@ jobs:
       - run: python -m pip install -r backend/requirements.txt
       - run: python -m scripts.validate_data
       - run: python -m unittest discover -s tests/integration -v
+      - run: python -m pip install -r backend/requirements-assistant.txt
+      - run: python -m scripts.initialize_db
+      - run: python -m scripts.ingest_csv
+      - run: python -m scripts.initialize_assistant
+      - run: python -m scripts.initialize_handoff
+      - run: python -m unittest discover -s tests/handoff -v
+        env:
+          RUN_HANDOFF_TESTS: "1"
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng
+      - run: python -m scripts.ingest_documents
+      - run: python -m unittest discover -s tests/assistant -v
+        env:
+          RUN_ASSISTANT_TESTS: "1"
 
   frontend:
     runs-on: ubuntu-latest

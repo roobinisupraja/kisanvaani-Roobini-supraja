@@ -9,6 +9,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend.auth.tokens import signing_key, verify
 from backend.database.assistant_queries import Database, ScopeDenied, assistant_engine
+from backend.expert_handoff.routes import ticket_routes
+from backend.expert_handoff.service import Handoff
 from backend.orchestrator.agent_router import AGENTS
 from backend.orchestrator.orchestrator import Orchestrator
 from backend.orchestrator.state import Answer, Question
@@ -23,11 +25,13 @@ def create_app(service=None, key=None):
         api.state.key = key or signing_key()
         if service is not None:
             api.state.service = service
+            api.state.handoff = Handoff(service.database)
             yield
             return
         engine = assistant_engine()
         try:
             api.state.service = Orchestrator.from_environment(Database(engine))
+            api.state.handoff = Handoff(api.state.service.database)
             try:
                 yield
             finally:
@@ -35,7 +39,7 @@ def create_app(service=None, key=None):
         finally:
             engine.dispose()
 
-    api = FastAPI(title="KisanVaani Assistant", version="0.3.0", lifespan=lifespan)
+    api = FastAPI(title="KisanVaani Assistant", version="0.4.0", lifespan=lifespan)
 
     def subject(request: Request, credential: HTTPAuthorizationCredentials | None = Depends(BEARER)):
         try:
@@ -48,7 +52,17 @@ def create_app(service=None, key=None):
     @api.post("/api/assistant", response_model=Answer, summary="Ask the multi-agent assistant")
     def ask(question: Question, request: Request, verified_subject: str = Depends(subject)):
         try:
-            return request.app.state.service.ask(question, verified_subject)
+            answer = request.app.state.service.ask(question, verified_subject)
+            if answer.escalation:
+                ticket = request.app.state.handoff.create(
+                    verified_subject, question, answer.escalation, answer.safety_decisions
+                )
+                if ticket:
+                    answer.escalation = answer.escalation.model_copy(update={
+                        "status": "ticket_created", "ticket_id": ticket.ticket_id,
+                        "ticket_status": ticket.status, "message": ticket.message,
+                    })
+            return answer
         except ScopeDenied:
             raise HTTPException(403, "Authenticated identity is not available") from None
         except SQLAlchemyError:
@@ -81,6 +95,7 @@ def create_app(service=None, key=None):
         return {"status": "ready" if database == "ready" and rag != "unavailable" else "degraded",
                 "database": database, "rag": rag, "evaluation_clock": EVALUATION_NOW}
 
+    api.include_router(ticket_routes(subject))
     return api
 
 

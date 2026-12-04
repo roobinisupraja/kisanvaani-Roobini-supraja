@@ -59,7 +59,8 @@ def build_workflow(threshold: float):
     graph = StateGraph(State, context_schema=Context)
 
     def evidence_gate(state: State):
-        return {"validated": [validate(item, state["actor"], state["question"].farmer_id, threshold)
+        return {"validated": [validate(item, state["actor"], state["question"].farmer_id, threshold,
+                                       question=state["question"].text)
                               for item in state["results"]]}
 
     graph.add_node("route", route)

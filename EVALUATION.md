@@ -50,4 +50,12 @@ All 54 supplied question texts completed the routing diagnostic. The orchestrato
 - Verified all seven specialist routes, including market citations, stale prices, weather, crop document citations, stock and restocking, orders, loans, insurance, eligibility and subsidy applications.
 - Verified market and storage composition for onions and exact order-reference joins for order-linked ledger questions.
 - Verified rejection of banned aliases and canonical names, unsafe doses, unauthorized private requests and expired credentials. Checked an allowed same-district finance request, Nashik's rain warning and failure-driven escalation without evidence.
-- Crop guidance reports relevant sources and directs symptom confirmation. Eligibility reports current conditions and leaves individual entitlement unresolved when the evidence is incomplete. Pending escalation requests are structured for future handoff.
+- Crop guidance reports relevant sources and directs symptom confirmation. Eligibility reports current conditions and leaves individual entitlement unresolved when the evidence is incomplete.
+
+## Expert handoff and safety verification
+
+The handoff migration applied twice successfully on local PostgreSQL. Eight handoff and safety tests passed with the supplied farmer and expert records. Tests verified automatic assignment, a pending ticket without a language match, admin reassignment, expert review and response, immutable resolution, and ordered audit history. A resolved ticket presented the expert response and a localized notice to its owning farmer.
+
+Unauthorized reads and writes were checked for another farmer, an unassigned expert, an out-of-district officer and an unauthenticated caller. A direct database query also confirmed that another farmer could not read the ticket's audit events.
+
+The safety tests covered the banned local alias, excess dose, unsupported crop and chemical combination, absent turmeric evidence, and the Nashik rain warning. Independent gate tests rejected a tampered forecast, an unsupported document number and the archived drip circular. All 41 local tests passed (8 handoff/safety, 21 assistant, 11 RAG and 1 PostgreSQL). The repeatable handoff migration ran twice. A live Uvicorn smoke test verified ticket creation, owner isolation, expert response submission and the farmer's resolution notice. GitHub Actions is configured to fail on safety or privacy errors. A hosted workflow run has not been observed.
