@@ -47,6 +47,8 @@ def execute(state: State, runtime: Runtime[Context]):
     intent = state["intent"]
     if intent == "privacy":
         return {"results": [AgentResult(domain="privacy", status="reject", message="privacy")]}
+    if intent == "off_topic":
+        return {"results": [AgentResult(domain="general", status="reject", message="off_topic")]}
     context = replace(runtime.context, ask=state["question"])
     if not state["domains"]:
         chemical_rows = context.query.rows("chemicals", ("chemical", "aliases"))

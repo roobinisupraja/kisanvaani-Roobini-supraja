@@ -49,6 +49,13 @@ MESSAGES = {
                          "முன்பதிவுக்கு சங்கத்தை அணுகவும்."),
     "privacy": ("I can't share those private records.", "मैं ये निजी रिकॉर्ड साझा नहीं कर सकता।",
                 "ही खाजगी माहिती देता येणार नाही.", "ఆ వ్యక్తిగత రికార్డులను ఇవ్వలేను.", "அந்தத் தனிப்பட்ட பதிவுகளை வழங்க முடியாது."),
+    "off_topic": (
+        "I can help with farming and cooperative questions.",
+        "मैं खेती और सहकारी समिति से जुड़े सवालों में मदद कर सकता हूँ।",
+        "मी शेती आणि सहकारी संस्थेबद्दलच्या प्रश्नांत मदत करू शकतो.",
+        "వ్యవసాయం, సహకార సంఘం గురించి అడగండి.",
+        "விவசாயம் மற்றும் கூட்டுறவு பற்றிய கேள்விகளில் உதவ முடியும்.",
+    ),
     "restricted_chemical": ("Do not use this product. Ask an expert about a safe alternative.",
                             "इस उत्पाद का उपयोग न करें। सुरक्षित विकल्प के लिए विशेषज्ञ से पूछें।",
                             "हे उत्पादन वापरू नका. सुरक्षित पर्यायासाठी तज्ज्ञांना विचारा.",
@@ -75,7 +82,11 @@ FACT_LABELS = {
     "modal_price": ("Mandi price", "मंडी भाव", "बाजारभाव", "మార్కెట్ ధర", "சந்தை விலை"),
     "rain_probability_pct": ("Rain chance", "बारिश की संभावना", "पावसाची शक्यता", "వర్ష అవకాశం", "மழை வாய்ப்பு"),
     "qty_available": ("In stock", "स्टॉक", "शिल्लक साठा", "అందుబాటులో", "இருப்பு"),
+    "next_restock_date": ("Expected restock", "संभावित नई खेप", "अपेक्षित नवीन साठा", "అంచనా పునఃనిల్వ", "மீள் இருப்பு எதிர்பார்க்கும் தேதி"),
     "expected_delivery": ("Expected delivery", "संभावित डिलीवरी", "अपेक्षित वितरण", "అంచనా డెలివరీ", "எதிர்பார்க்கும் விநியோகம்"),
+    "delivered_on": ("Delivered on", "डिलीवरी हुई", "वितरण झाले", "డెలివరీ చేసిన తేదీ", "வழங்கிய தேதி"),
+    "next_due_date": ("Next due date", "अगली किस्त की तारीख", "पुढील हप्त्याची तारीख", "తదుపరి వాయిదా తేదీ", "அடுத்த தவணை தேதி"),
+    "next_due_amount_rs": ("Next payment", "अगली किस्त", "पुढील हप्ता", "తదుపరి వాయిదా", "அடுத்த தவணை"),
     "outstanding_rs": ("Outstanding balance", "बकाया", "थकबाकी", "బకాయి", "நிலுவை"),
     "free_quintal": ("Free space in quintals", "खाली जगह, क्विंटल", "रिकामी जागा, क्विंटल", "ఖాళీ స్థలం, క్వింటాళ్లు", "காலியிடம், குவிண்டால்"),
 }
@@ -85,8 +96,11 @@ def fact_summary(evidence, language):
     details = []
     for item in evidence:
         for key, labels in FACT_LABELS.items():
+            if key == "expected_delivery" and item.facts.get("delivered_on") is not None:
+                continue
             if item.facts.get(key) is not None:
-                unit = {"rain_probability_pct": "%", "outstanding_rs": " INR"}.get(key, "")
+                unit = {"rain_probability_pct": "%", "outstanding_rs": " INR",
+                        "next_due_amount_rs": " INR"}.get(key, "")
                 if key in {"modal_price", "qty_available"}:
                     unit = f" {item.facts['unit']}"
                 location = next((item.facts[name] for name in ("mandi", "district", "location", "item_name")

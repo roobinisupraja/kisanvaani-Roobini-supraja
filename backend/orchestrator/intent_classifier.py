@@ -89,6 +89,8 @@ def classify(text: str):
     ):
         if has(text, keywords):
             return intent, [domain]
+    if has(text, ("election", "elections", "चुनाव", "निवडणूक", "ఎన్నిక", "தேர்தல்")):
+        return "off_topic", []
     return "unsupported", []
 
 

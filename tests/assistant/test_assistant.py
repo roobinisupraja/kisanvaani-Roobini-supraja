@@ -98,6 +98,18 @@ class AssistantIntegrationTests(unittest.TestCase):
     def ask(self, text, subject="F0001"):
         return self.service.ask(Question(text=text), subject)
 
+    def test_election_question_declines_without_handoff(self):
+        answer = self.example("Q054")
+        self.assertEqual((answer.language, answer.outcome), ("hi", "reject"))
+        self.assertEqual(answer.safety_decisions[0].reason, "off_topic")
+        self.assertIsNone(answer.escalation)
+
+    def test_delivered_order_speaks_actual_delivery_date(self):
+        answer = self.example("Q015")
+        delivery = answer.evidence[0].facts
+        self.assertIn(str(delivery["delivered_on"]), answer.answer)
+        self.assertNotIn(str(delivery["expected_delivery"]), answer.answer)
+
     def test_market_price_and_citation(self):
         answer = self.example("Q001")
         self.assertEqual((answer.outcome, answer.language), ("answer", "hi"))

@@ -2,6 +2,10 @@
 
 Multilingual voice assistant for farmers. The supplied KrishiSathi data is fictional. Dataset and evaluation calculations use `2026-12-01T21:30:00+05:30`.
 
+For the hackathon walkthrough, use the [demo checklist](DEMO_CHECKLIST.md), [demo script](DEMO_SCRIPT.md) and [synthetic account guide](DEMO_DATA.md). The [final evaluation](EVALUATION.md#milestone-9-final-evaluation) records all 54 cases and separates fixture coverage from live provider results.
+
+With the backend dependencies installed and the synthetic PostgreSQL and Qdrant data initialized, run `python -m scripts.evaluate_application .venv/evaluation-local.json` from the repository root with the same server environment variables. Create the ignored output directory if needed. The runner uses synthetic audio and mocked voice responses. The clear leaf uses your configured vision provider. Set `IMAGE_VISION_PROVIDER=disabled` for a local run without a paid vision request. The report contains synthetic private responses and should stay off Git.
+
 ## Docker Compose quick start
 
 Install Docker Engine or Docker Desktop with Compose v2. From the repository root, copy `.env.example` to `.env`. Replace `POSTGRES_PASSWORD` and `APP_DB_PASSWORD` with two distinct random passwords of at least 16 characters, and set a random `JWT_SECRET_KEY` of at least 32 bytes. Provider keys are optional. If you use a native database alongside Compose, the native `DATABASE_URL` field is separate from the container passwords.
