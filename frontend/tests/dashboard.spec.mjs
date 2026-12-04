@@ -1,3 +1,4 @@
+
 import { expect, test } from '@playwright/test';
 
 const photoId = '37c7554a-6a42-43a7-881c-b2200dcfc153';
@@ -88,9 +89,12 @@ test('protected routes, sign-in, dashboard data and logout', async ({ page }) =>
   await expect(page.getByText('4850', {exact:true})).toBeVisible();
   await expect(page.getByText(/indore.json/)).toBeVisible();
   expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+
   await page.getByRole('button', {name:'Sign out'}).click();
+
   await expect(page.getByRole('heading', {name:'Sign in'})).toBeVisible();
-  await expect(page.getByText('Test Account')).toHaveCount(0);
+  await expect(page.locator('.topbar-name')).toHaveCount(0);
+  await expect(page.getByRole('button', {name:'Sign out'})).toHaveCount(0);
 });
 
 test('assistant history, selected language and image-linked follow-up', async ({ page }) => {
