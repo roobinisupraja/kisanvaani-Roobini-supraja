@@ -6,7 +6,7 @@ from dataclasses import replace
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
-from backend.agents.common import Context
+from backend.agents.common import Context, policy
 from backend.orchestrator.agent_router import dispatch
 from backend.orchestrator.intent_classifier import classify, has, language_of, normalize, requested_farmer
 from backend.orchestrator.response_builder import build_response
@@ -59,7 +59,16 @@ def execute(state: State, runtime: Runtime[Context]):
         order = dispatch("supply_chain", context, intent)
         reference = order.evidence[0].source.record if order.evidence else None
         finance = dispatch("finance", replace(context, order_reference=reference), intent)
+        if reference:
+            order.evidence += policy(context, "supply_chain", "KB-COOP-ORD-EN")
         return {"results": [order, finance]}
+    if intent == "sell_or_store" and context.actor.role == "farmer":
+        market = dispatch("market", context, intent)
+        storage = dispatch("supply_chain", context, intent)
+        finance = dispatch("finance", context, "financial_records")
+        if finance.status in {"answer", "caveat"}:
+            return {"domains": ["market", "supply_chain", "finance"], "results": [market, storage, finance]}
+        return {"results": [market, storage]}
     return {"results": [dispatch(domain, context, intent) for domain in state["domains"]]}
 
 

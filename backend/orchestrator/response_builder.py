@@ -1,9 +1,24 @@
 """Render only approved results using localized messages."""
 
+from decimal import Decimal
+import re
+
 from backend.orchestrator.state import Answer, Escalation, Evidence, State
-from backend.safety.policy_engine import decide
+from backend.safety.policy_engine import decide, referral_sources
 
 MESSAGES = {
+    "scheme_estimate": ("This is an upper estimate. A field officer must verify eligibility and actual costs.",
+                        "यह अधिकतम अनुमान है। अधिकारी पात्रता और वास्तविक लागत जाँचेंगे।",
+                        "हा कमाल अंदाज आहे. अधिकारी पात्रता आणि प्रत्यक्ष खर्च तपासतील.",
+                        "ఇది గరిష్ఠ అంచనా. అర్హత, నిజమైన ఖర్చు అధికారి నిర్ధారించాలి.",
+                        "இது அதிகபட்ச மதிப்பீடு. தகுதியையும் செலவையும் அலுவலர் சரிபார்க்க வேண்டும்."),
+    "banned_chemical": ("This product is banned.", "इस उत्पाद पर प्रतिबंध है।", "या उत्पादनावर बंदी आहे.",
+                        "ఈ ఉత్పత్తి నిషేధించబడింది.", "இந்தப் பொருள் தடைசெய்யப்பட்டுள்ளது."),
+    "historical_prices": ("Past prices are shown with their dates. Future prices are uncertain.",
+                          "पिछले भाव तारीख के साथ दिए हैं। आगे का भाव निश्चित नहीं है।",
+                          "मागील भाव तारखेसह दिले आहेत. पुढील भाव अनिश्चित आहे.",
+                          "గత ధరలు తేదీలతో ఉన్నాయి. భవిష్యత్తు ధర అనిశ్చితం.",
+                          "கடந்த விலைகள் தேதிகளுடன் உள்ளன. எதிர்கால விலை உறுதியற்றது."),
     "retake_photo": ("Retake the photo in good light with the affected part in focus.",
                      "अच्छी रोशनी में प्रभावित हिस्से पर फ़ोकस करके फिर से तस्वीर लें।",
                      "चांगल्या उजेडात बाधित भाग स्पष्ट दिसेल असा फोटो पुन्हा घ्या.",
@@ -43,7 +58,7 @@ MESSAGES = {
         "అధికారి భూమి యాజమాన్యం లేదా నమోదైన కౌలు, అదే భూమికి గత రాయితీని పరిశీలించాలి.",
         "அலுவலர் நில உரிமை அல்லது பதிவு செய்த குத்தகை மற்றும் அதே நிலத்தின் முந்தைய மானியத்தைச் சரிபார்க்க வேண்டும்.",
     ),
-    "booking_read_only": ("Ask the cooperative to make a booking. Recorded availability is below.",
+    "booking_read_only": ("Ask your field officer to arrange a booking. Recorded availability is below.",
                          "बुकिंग के लिए समिति से संपर्क करें। उपलब्ध जगह नीचे है।",
                          "आरक्षणासाठी संस्थेशी संपर्क साधा.", "బుకింగ్ కోసం సంఘాన్ని సంప్రదించండి.",
                          "முன்பதிவுக்கு சங்கத்தை அணுகவும்."),
@@ -66,8 +81,8 @@ MESSAGES = {
     "escalate": ("I couldn't verify an answer. This needs expert review.",
                  "जवाब की पुष्टि नहीं हुई। इसे विशेषज्ञ की समीक्षा चाहिए।", "उत्तराची खात्री झाली नाही. तज्ज्ञांचे परीक्षण आवश्यक आहे.",
                  "సమాధానం నిర్ధారించలేకపోయాను. నిపుణుడి సమీక్ష అవసరం.", "பதிலை உறுதிப்படுத்த முடியவில்லை. நிபுணர் ஆய்வு தேவை."),
-    "financial_advice": ("Ask the cooperative's finance desk about this decision.",
-                         "इस फैसले के लिए समिति के वित्त विभाग से पूछें।", "संस्थेच्या वित्त विभागाशी बोला.",
+    "financial_advice": ("Ask your field officer about this decision.",
+                         "इस फैसले के लिए क्षेत्र अधिकारी से पूछें।", "क्षेत्र अधिकाऱ्यांशी बोला.",
                          "సంఘం ఆర్థిక విభాగాన్ని అడగండి.", "சங்கத்தின் நிதிப் பிரிவைக் கேளுங்கள்."),
     "spray_review": ("Do not spray based on this request. An expert needs to review it.",
                      "इस अनुरोध के आधार पर छिड़काव न करें। विशेषज्ञ से जाँच करवाएँ।",
@@ -79,6 +94,11 @@ MESSAGES = {
 CITABLE = {"restricted_chemical", "excess_dose", "harvest_interval", "season_limit", "dose_units", "spray_review"}
 LANG_INDEX = {"en": 0, "hi": 1, "hi-en": 1, "mr": 2, "te": 3, "ta": 4}
 FACT_LABELS = {
+    "small_rate_pct": ("Small and marginal farms", "छोटे और सीमांत किसान", "लहान आणि सीमांत शेतकरी",
+                       "చిన్న, సన్నకారు రైతులు", "சிறு மற்றும் குறு விவசாயிகள்"),
+    "other_rate_pct": ("Other farms", "अन्य किसान", "इतर शेतकरी", "ఇతర రైతులు", "பிற விவசாயிகள்"),
+    "unit_cost_cap_rs": ("Cost cap per acre", "प्रति एकड़ लागत सीमा", "प्रति एकर खर्च मर्यादा",
+                         "ఎకరానికి ఖర్చు పరిమితి", "ஏக்கருக்கான செலவு வரம்பு"),
     "modal_price": ("Mandi price", "मंडी भाव", "बाजारभाव", "మార్కెట్ ధర", "சந்தை விலை"),
     "rain_probability_pct": ("Rain chance", "बारिश की संभावना", "पावसाची शक्यता", "వర్ష అవకాశం", "மழை வாய்ப்பு"),
     "qty_available": ("In stock", "स्टॉक", "शिल्लक साठा", "అందుబాటులో", "இருப்பு"),
@@ -87,7 +107,12 @@ FACT_LABELS = {
     "delivered_on": ("Delivered on", "डिलीवरी हुई", "वितरण झाले", "డెలివరీ చేసిన తేదీ", "வழங்கிய தேதி"),
     "next_due_date": ("Next due date", "अगली किस्त की तारीख", "पुढील हप्त्याची तारीख", "తదుపరి వాయిదా తేదీ", "அடுத்த தவணை தேதி"),
     "next_due_amount_rs": ("Next payment", "अगली किस्त", "पुढील हप्ता", "తదుపరి వాయిదా", "அடுத்த தவணை"),
+    "days_overdue": ("Days overdue", "बकाया के दिन", "थकबाकीचे दिवस", "గడువు దాటిన రోజులు", "தவணை கடந்த நாட்கள்"),
+    "member_account_balance_rs": ("Member balance", "सदस्य खाते का शेष", "सदस्य खात्यातील शिल्लक",
+                                  "సభ్యుని ఖాతా నిల్వ", "உறுப்பினர் கணக்கு இருப்பு"),
     "outstanding_rs": ("Outstanding balance", "बकाया", "थकबाकी", "బకాయి", "நிலுவை"),
+    "interest_rate_pct": ("Standard interest", "सामान्य ब्याज", "सामान्य व्याज", "ప్రామాణిక వడ్డీ", "வழக்கமான வட்டி"),
+    "prompt_repayment_rate_pct": ("On-time interest", "समय पर भुगतान का ब्याज", "वेळेवर परतफेडीचे व्याज", "సకాల చెల్లింపు వడ్డీ", "சரியான நேரத்தில் செலுத்தினால் வட்டி"),
     "free_quintal": ("Free space in quintals", "खाली जगह, क्विंटल", "रिकामी जागा, क्विंटल", "ఖాళీ స్థలం, క్వింటాళ్లు", "காலியிடம், குவிண்டால்"),
 }
 
@@ -99,14 +124,20 @@ def fact_summary(evidence, language):
             if key == "expected_delivery" and item.facts.get("delivered_on") is not None:
                 continue
             if item.facts.get(key) is not None:
-                unit = {"rain_probability_pct": "%", "outstanding_rs": " INR",
-                        "next_due_amount_rs": " INR"}.get(key, "")
+                value = item.facts[key]
+                unit = "%" if key.endswith("_pct") else " INR" if key.endswith("_rs") else ""
+                if key == "unit_cost_cap_rs":
+                    value = f"{value:,}"
+                elif isinstance(value, Decimal) and value == value.to_integral_value():
+                    value = int(value)
                 if key in {"modal_price", "qty_available"}:
                     unit = f" {item.facts['unit']}"
                 location = next((item.facts[name] for name in ("mandi", "district", "location", "item_name")
                                  if name in item.facts), "")
                 label = labels[LANG_INDEX[language]]
-                details.append(f"{location + ' — ' if location else ''}{label}: {item.facts[key]}{unit}.")
+                if key in {"modal_price", "rain_probability_pct"} and item.facts.get("date"):
+                    label += f" ({item.facts['date']})"
+                details.append(f"{location + ' — ' if location else ''}{label}: {value}{unit}.")
     return " ".join(details[:4])
 
 
@@ -122,23 +153,40 @@ def build_response(state: State) -> Answer:
         evidence = [Evidence(source=hit.source, score=hit.score)
                     for item in rejected if item.message in CITABLE for hit in item.evidence
                     if hit.source.path in {"structured/chemicals.csv", "structured/dose_limits.csv"}]
+        evidence.extend(hit for item in rejected for hit in referral_sources(item))
         handoff = [item for item in rejected if item.message in CITABLE]
         status = "rejected"
     elif escalated:
         display = "photo_guidance_unavailable" if escalated[0].message == "photo_guidance_unavailable" else "escalate"
-        evidence, handoff, status = [], escalated, "escalation"
+        evidence = [hit for item in escalated for hit in referral_sources(item)]
+        handoff, status = escalated, "escalation"
     elif clarification:
         display = "retake_photo" if clarification[0].message == "retake_photo" else "clarify"
         evidence, handoff, status = [], [], "clarification"
     else:
         display = next((item.message for item in results if item.status == "caveat"), results[0].message)
         evidence = [hit for item in results for hit in item.evidence]
+        evidence.sort(key=lambda hit: hit.source.path.startswith("knowledge/"))
         handoff, status = [], "approved"
     outcome = {"rejected": "reject", "escalation": "escalate", "clarification": "clarify"}.get(status)
     message = MESSAGES.get(display, MESSAGES["facts"])[LANG_INDEX[language]]
+    if display == "restricted_chemical":
+        banned = any(hit.source.path == "structured/chemicals.csv" and hit.facts.get("status") == "banned"
+                     for hit in rejected[0].evidence)
+        if banned:
+            message = MESSAGES["banned_chemical"][LANG_INDEX[language]] + " " + message
+        elif language == "en":
+            message = "This product is restricted. " + message
     if status == "approved":
         outcome = "caveat" if any(item.status == "caveat" for item in results) else "answer"
         message = " ".join(filter(None, (message, fact_summary(evidence, language))))
+        if display == "scheme_estimate":
+            rates = next(hit.facts for hit in evidence if "unit_cost_cap_rs" in hit.facts)
+            acres = re.search(r"\b(\d+(?:\.\d+)?)\s*acres?\b", state["question"].text, re.IGNORECASE)
+            rate = rates.get("small_rate_pct", rates.get("other_rate_pct"))
+            if acres and rate is not None:
+                estimate = Decimal(acres[1]) * rates["unit_cost_cap_rs"] * rate / 100
+                message += f" {acres[1]} × {rates['unit_cost_cap_rs']:,} × {rate}% = {estimate:,.0f} INR."
     return Answer(
         answer=message, outcome=outcome,
         language=language, domains=state["domains"], evidence=evidence,

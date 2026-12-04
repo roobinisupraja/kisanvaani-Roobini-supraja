@@ -7,6 +7,7 @@ from backend.database.assistant_queries import Queries
 from backend.images.observations import PhotoContext
 from backend.orchestrator.state import Actor, AgentResult, Evidence, Question, Source
 from backend.rag.retriever import Retriever
+from backend.safety.evidence_validator import knowledge_manifest
 
 
 @dataclass
@@ -29,17 +30,22 @@ def records(table: str, rows: list[dict], *, key: str | None = None, owner: str 
     return evidence
 
 
-def documents(ctx: Context, domain: str, **filters):
+def documents(ctx: Context, domain: str, *, query: str | None = None, **filters):
     if ctx.rag is None:
         return []
     evidence = []
-    for item in ctx.rag.retrieve(ctx.ask.text, domain=domain, limit=3, **filters):
+    for item in ctx.rag.retrieve(query or ctx.ask.text, domain=domain, limit=3, **filters):
         citation = item.citation
         evidence.append(Evidence(source=Source(path=citation.path, date=citation.effective_from,
                                                record=citation.document_id, page=citation.page,
                                                section=citation.section, version=citation.version),
                                  score=item.score))
     return evidence
+
+
+def policy(ctx: Context, domain: str, doc_id: str):
+    document = knowledge_manifest()[doc_id]
+    return documents(ctx, domain, doc_id=doc_id, query=document.title)[:1]
 
 
 def grounded(domain, evidence, message="facts", status="answer"):

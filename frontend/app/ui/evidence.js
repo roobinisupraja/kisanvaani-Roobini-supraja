@@ -6,13 +6,14 @@ export function Sources({ evidence = [] }) {
   const { t, language } = useSession();
   if (!evidence.length) return null;
   const unique = new Map(evidence.map(({ source }) => [
-    JSON.stringify([source.path, source.record, source.date, source.page, source.section]), source
+    JSON.stringify([source.path, source.record, source.date, source.page, source.section, source.version]), source
   ]));
   return <section aria-label={t('sources')}>
     <h3>{t('sources')}</h3>
     <ul className="source-list">{[...unique.values()].map((source, i) => <li key={i}>
       {source.path.split('/').at(-1)}
       {source.section && ' · ' + source.section}{source.page && ' · p. ' + source.page}
+      {source.version && ' · v' + source.version}
       {source.date && ' · ' + displayDate(source.date, language)}
     </li>)}</ul>
   </section>;

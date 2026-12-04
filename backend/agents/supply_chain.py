@@ -2,7 +2,7 @@
 
 import re
 
-from backend.agents.common import Context, grounded, records
+from backend.agents.common import Context, grounded, policy, records
 from backend.orchestrator.intent_classifier import DISTRICTS, entities, has, normalize
 from backend.orchestrator.state import AgentResult
 
@@ -39,7 +39,14 @@ def run(ctx: Context, intent: str):
             row["free_quintal"] > 0 for row in matches
         ) else []
         action = has(text, ("book", "reserve", "बुक"))
-        return grounded("supply_chain", records("cold_storage", (matches + alternatives) or rows, key="facility_id"),
+        evidence = records("cold_storage", (matches + alternatives) or rows, key="facility_id")
+        if evidence:
+            evidence += policy(ctx, "supply_chain", "KB-COOP-CS-EN")
+            if intent == "sell_or_store" and has(text, ("onion", "onions", "कांदा", "कांद्याचा", "प्याज")):
+                evidence += policy(ctx, "supply_chain", "KB-CROP-ONI-MR")
+            if intent == "sell_or_store":
+                evidence += policy(ctx, "supply_chain", "KB-CROP-ONI-MR")
+        return grounded("supply_chain", evidence,
                         "booking_read_only" if action else "facts", "caveat" if action else "answer")
     order_id = re.search(r"\bo\d{5}\b", text)
     if intent == "order_payment" or order_id or has(text, ("order", "orders", "ऑर्डर", "आर्डर", "ఆర్డర్")):
@@ -47,7 +54,10 @@ def run(ctx: Context, intent: str):
             ("order_id", "item_name", "qty", "unit", "amount_rs", "payment_mode", "status", "ordered_on", "expected_delivery",
              "delivered_on", "delay_reason"), order=("-ordered_on", "-order_id"),
              **({"order_id": order_id.group().upper()} if order_id else {}))
-        return grounded("supply_chain", records("orders", item_filter(rows, text)[:1], key="order_id", owner=owner))
+        evidence = records("orders", item_filter(rows, text)[:1], key="order_id", owner=owner)
+        if evidence and intent != "order_payment":
+            evidence += policy(ctx, "supply_chain", "KB-COOP-ORD-EN")
+        return grounded("supply_chain", evidence)
     depots = ctx.query.rows("depots", ("depot_id",), district=district)
     evidence = []
     for depot in depots:

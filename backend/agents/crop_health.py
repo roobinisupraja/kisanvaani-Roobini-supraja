@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from backend.agents.common import Context, documents, grounded
-from backend.orchestrator.intent_classifier import CROPS, entities, normalize
+from backend.orchestrator.intent_classifier import CROPS, entities, has, normalize
 from backend.orchestrator.state import AgentResult
 
 
@@ -13,7 +13,12 @@ def run(ctx: Context, intent: str):
         return from_photo(ctx, crops)
     if len(crops) != 1:
         return AgentResult(domain="crop_health", status="escalate", message="need_crop")
-    evidence = documents(ctx, "crop_health", crop=crops[0])
+    query = normalize(ctx.ask.text)
+    glossary = ctx.query.rows("glossary", ("term", "romanised", "english", "category"))
+    keywords = dict.fromkeys(row["english"] for row in glossary if row["category"] in {"pest", "disease"}
+                             and has(query, (row["term"], row["romanised"])))
+    expanded = " ".join((ctx.ask.text, *keywords))
+    evidence = documents(ctx, "crop_health", crop=crops[0], query=expanded)
     return grounded("crop_health", evidence, "crop_guidance", "caveat")
 
 

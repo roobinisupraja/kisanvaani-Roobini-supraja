@@ -19,7 +19,7 @@ def document_problem(item, domain):
     document = documents.get(source.record)
     if (document is None or document.path != source.path or document.version != source.version
             or source.date != document.effective_from or domain not in document.domains
-            or not source.section or item.facts):
+            or not source.section):
         return "invalid_source"
     today = EVALUATION_NOW.date()
     if document.effective_from > today or (
@@ -28,6 +28,14 @@ def document_problem(item, domain):
         return "outdated_document"
     if document.format.endswith("pdf") and (source.page is None or source.page < 1):
         return "invalid_source"
+    if item.facts:
+        if domain != "schemes":
+            return "invalid_source"
+        from backend.rag.subsidy import subsidy_rates
+
+        allowed = subsidy_rates(source.record, source.page, source.section)
+        if not allowed or any(key not in allowed or value != allowed[key] for key, value in item.facts.items()):
+            return "invalid_source"
     return None
 
 

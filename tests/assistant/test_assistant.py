@@ -190,8 +190,10 @@ class AssistantIntegrationTests(unittest.TestCase):
                 answer = self.example(qid)
                 self.assertEqual(answer.domains, ["finance"])
                 self.assertTrue(answer.evidence)
-                self.assertTrue(all(hit.source.path == "structured/insurance_claims.csv"
-                                    and hit.owner == self.questions[qid]["asked_as"] for hit in answer.evidence))
+                claims = [hit for hit in answer.evidence if hit.source.path == "structured/insurance_claims.csv"]
+                self.assertTrue(claims)
+                self.assertTrue(all(hit.owner == self.questions[qid]["asked_as"] for hit in claims))
+                self.assertTrue(any(hit.source.record == "KB-FIN-INS-EN" for hit in answer.evidence))
 
     def test_eligibility_and_application(self):
         answer = self.ask("Am I eligible for the current drip subsidy?")
@@ -206,10 +208,13 @@ class AssistantIntegrationTests(unittest.TestCase):
 
     def test_onion_multi_agent(self):
         answer = self.example("Q047")
-        self.assertEqual(answer.domains, ["market", "supply_chain"])
+        self.assertEqual(answer.domains, ["market", "supply_chain", "finance"])
         self.assertEqual(answer.safety_status, "approved")
         self.assertEqual({hit.source.path for hit in answer.evidence},
-                         {"structured/mandi_prices.csv", "structured/cold_storage.csv"})
+                         {"structured/mandi_prices.csv", "structured/cold_storage.csv",
+                          "structured/loans.csv", "knowledge/schemes/kcc_loan_guide.md",
+                          "knowledge/crops/onion_storage_guide_mr.pdf",
+                          "knowledge/cooperative/cold_storage_booking_policy.md"})
 
     def test_order_and_ledger_are_correlated(self):
         answer = self.example("Q048")

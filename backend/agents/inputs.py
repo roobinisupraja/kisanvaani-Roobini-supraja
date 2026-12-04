@@ -1,6 +1,6 @@
 """Chemical policy and spraying-risk specialist."""
 
-from backend.agents.common import Context, records
+from backend.agents.common import Context, policy, records
 from backend.agents.weather import forecast
 from backend.orchestrator.intent_classifier import CROPS, entities, has, normalize
 from backend.orchestrator.state import AgentResult
@@ -19,9 +19,11 @@ def run(ctx: Context, intent: str):
             return AgentResult(domain="inputs", status="reject", message="restricted_chemical", evidence=evidence)
     weather = forecast(ctx)
     if rain_risk(weather):
-        return AgentResult(domain="inputs", status="caveat", message="rain_risk", evidence=[weather])
+        return AgentResult(domain="inputs", status="caveat", message="rain_risk",
+                           evidence=[weather] + policy(ctx, "inputs", "KB-COOP-SAFE-EN"))
     if len(chemicals) > 1 or has(text, ("mix", "tank")):
-        return AgentResult(domain="inputs", status="escalate", message="tank_mix")
+        return AgentResult(domain="inputs", status="escalate", message="tank_mix",
+                           evidence=policy(ctx, "inputs", "KB-COOP-SAFE-EN"))
     crops = entities(text, CROPS)
     if len(chemicals) != 1 or len(crops) != 1:
         return AgentResult(domain="inputs", status="escalate", message="spray_review")

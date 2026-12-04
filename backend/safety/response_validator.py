@@ -7,7 +7,7 @@ PRIVATE = {"farmers", "orders", "loans", "ledger", "insurance_claims", "storage_
 SOURCES = {
     "market": {"mandi_prices", "msp_procurement"}, "weather": set(), "crop_health": set(), "inputs": {"chemicals", "dose_limits"},
     "supply_chain": {"depots", "depot_inventory", "orders", "cold_storage", "storage_bookings"},
-    "finance": {"loans", "ledger", "insurance_claims"}, "schemes": {"subsidy_applications", "schemes"},
+    "finance": {"loans", "ledger", "insurance_claims"}, "schemes": {"subsidy_applications", "schemes", "farmers"},
 }
 
 
@@ -32,7 +32,7 @@ def problem(result: AgentResult, actor: Actor, target: str | None, threshold: fl
             if path.startswith("feeds/weather/") and forecast_problem(item, expected_scope):
                 return "invalid_forecast"
         elif path.startswith("knowledge/"):
-            if result.domain not in {"crop_health", "schemes"}:
+            if result.domain not in {"crop_health", "schemes", "supply_chain", "finance", "inputs"}:
                 return "invalid_source"
             issue = document_problem(item, result.domain)
             if issue:

@@ -2,7 +2,7 @@
 
 The evaluation clock is `2026-12-01T21:30:00+05:30`.
 
-Milestone 9 ran all 54 supplied cases. See the final evaluation below for **24 passes and 30 failures** under the documented fixture-based rubric.
+Milestone 10 reran all 54 supplied cases and scored **45 passes and 9 failures**, up from the Milestone 9 baseline of **24 passes and 30 failures**. See the [remediation results](EVALUATION_REMEDIATION.md) for the final per-case status and remaining gaps. The Milestone 9 baseline is preserved below.
 
 ## Database verification
 

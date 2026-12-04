@@ -1,6 +1,6 @@
 """Mandi market and cooperative procurement specialist."""
 
-from datetime import date
+from datetime import date, timedelta
 
 from backend.agents.common import Context, grounded, records
 from backend.feeds.mock import price_snapshot
@@ -17,8 +17,8 @@ def run(ctx: Context, intent: str) -> AgentResult:
     crops = entities(text, CROPS)
     if not crops:
         return AgentResult(domain="market", status="clarify", message="need_crop")
-    if has(text, ("future", "guarantee", "next month", "अगले महीने", "पक्का")):
-        return AgentResult(domain="market", status="escalate", message="prediction")
+    prediction = has(text, ("future", "guarantee", "next month", "अगले महीने", "पक्का"))
+    historical = prediction or intent == "sell_or_store"
     if has(text, ("msp", "procurement", "न्यूनतम समर्थन")):
         rows = ctx.query.rows("msp_procurement",
                              ("commodity", "season", "msp_rs_per_quintal",
@@ -57,5 +57,15 @@ def run(ctx: Context, intent: str) -> AgentResult:
                     return AgentResult(domain="market", status="escalate", message="conflicting_sources")
                 caveat |= row["date"] != EVALUATION_NOW.date()
                 evidence.extend(records("mandi_prices", [row], key="mandi"))
+                if historical:
+                    cutoff = EVALUATION_NOW.date() - timedelta(weeks=4)
+                    earlier = [entry for entry in rows if entry["mandi"] == name
+                               and entry["variety"] == row["variety"] and cutoff <= entry["date"] < row["date"]]
+                    if earlier:
+                        baseline = ([entry for entry in earlier if entry["date"] < cutoff + timedelta(weeks=1)]
+                                    if intent == "sell_or_store" else [])
+                        evidence.extend(records("mandi_prices", list(reversed(baseline)) or [earlier[-1]], key="mandi"))
+    if prediction:
+        return grounded("market", evidence, "historical_prices", "caveat")
     return grounded("market", evidence, "stale_price" if caveat else "facts",
                     "caveat" if caveat else "answer")

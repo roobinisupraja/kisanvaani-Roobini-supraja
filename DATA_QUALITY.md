@@ -18,6 +18,9 @@ The live PostgreSQL audit matched each table's row count to its source CSV. The 
 
 ## Knowledge extraction
 
+- The 2026 drip circular's rate table is read from its cited section and checked independently before numeric fields enter the response. An upper estimate combines those rates with the requested acreage and the farmer's scoped holding record. It does not establish an entitlement. Archived OCR remains available through the RAG audit path.
+- Ledger descriptions can contain the only recorded payment-status wording. Scoped ledger answers retain that wording without treating a blank reference as a payment status. An order-linked debit still requires the exact order reference.
+
 - The manifest matched all 12 discovered documents. The corpus contains five text PDFs, one scanned PDF, three DOCX files and three Markdown files. Ten documents are English, one Hindi, and one Marathi.
 - The 2025 drip circular has no searchable text layer. Tesseract recovered its title and key passages from page 1. Scan noise produced stray characters and some distorted words. The OCR excerpts carry an extraction-method label and are available only through explicit audit retrieval. Use the source image when exact wording matters.
 - Some Devanagari PDF headings contain joined words because of the PDF text layout. The extractor preserves the text as supplied, joins consecutive heading lines, and retains the manifest title. The affected documents were retained and retrieval was verified with the English crop query examples.
