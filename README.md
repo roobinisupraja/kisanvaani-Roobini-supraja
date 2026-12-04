@@ -2,24 +2,52 @@
 
 Multilingual voice assistant for farmers. The supplied KrishiSathi data is fictional. Dataset and evaluation calculations use `2026-12-01T21:30:00+05:30`.
 
-## Frontend scaffold
+## Docker Compose quick start
+
+Install Docker Engine or Docker Desktop with Compose v2. From the repository root, copy `.env.example` to `.env`. Replace `POSTGRES_PASSWORD` and `APP_DB_PASSWORD` with two distinct random passwords of at least 16 characters, and set a random `JWT_SECRET_KEY` of at least 32 bytes. Provider keys are optional. If you use a native database alongside Compose, the native `DATABASE_URL` field is separate from the container passwords.
+
+```powershell
+Copy-Item .env.example .env
+# Edit .env, then build and start the stack.
+docker compose up --build --wait --wait-timeout 360
+```
+
+Open the frontend at `http://127.0.0.1:3000` and the API docs at `http://127.0.0.1:8000/docs`. Issue a synthetic farmer token with `docker compose exec backend python -m scripts.issue_demo_token F0001` and paste it into the sign-in page. The login is for demonstration access to the synthetic dataset.
+
+PostgreSQL and Qdrant are on an internal network. A one-shot initialization container applies the migrations, imports the supplied CSVs, creates the restricted application database login and indexes the documents. The API starts after setup succeeds, and the frontend waits for API readiness. Only the setup container receives the database owner password. PostgreSQL, Qdrant and model-cache data use named volumes. The first RAG run downloads public embedding model weights. Set `ASSISTANT_RAG_ENABLED=0` for a text-only offline demo after the images are available. Document-dependent questions will escalate in that mode.
+
+```powershell
+docker compose config --quiet
+docker compose build backend frontend
+docker compose ps
+docker compose logs --tail 80 init backend frontend
+curl.exe -fsS http://127.0.0.1:8000/healthz
+curl.exe -fsS http://127.0.0.1:8000/readyz
+docker compose exec postgres pg_isready -U kisanvaani_owner -d kisanvaani
+docker compose run --rm init
+docker compose down
+```
+
+`/healthz` checks the running API process. `/readyz` also checks the database migrations and the Qdrant collection when RAG is enabled. Use the setup logs to identify a failed migration, import or document indexing step. A successful repeat import retains existing records and counts exact matches as duplicates. `docker compose down` preserves data. Use `docker compose down -v` only to intentionally erase this project's database, Qdrant and model cache. Keep the initial PostgreSQL owner credentials for an existing volume. Editing `.env` alone does not rotate the PostgreSQL owner password. After a runtime password change, rerun `init` and recreate the backend.
+
+For a PostgreSQL backup with the default database name and owner, run `docker compose exec postgres pg_dump -U kisanvaani_owner -Fc -f /tmp/kisanvaani.dump kisanvaani` and `docker compose cp postgres:/tmp/kisanvaani.dump ./kisanvaani.dump`. Store the dump in encrypted storage. It includes uploaded photos and tickets. To test restoration, use a separate database and create its roles before restoring.
+
+## Native frontend development
 
 From `frontend/`, run `npm ci` and then `npm run dev`. Open `http://localhost:3000`.
 
 ## PostgreSQL foundation
 
-With Docker and Python 3.11 or newer installed, run these commands from the project root in PowerShell.
+For native development, start a local PostgreSQL server and create the database. Set `DATABASE_URL` to its owner connection string in your shell, then run these commands from the project root.
 
 ```powershell
-docker compose up -d --wait postgres
 python -m pip install -r backend/requirements.txt
-$env:DATABASE_URL = 'postgresql+psycopg://kisanvaani_owner:local-demo-only@localhost:5432/kisanvaani'
 python -m scripts.initialize_db
 python -m scripts.validate_data
 python -m scripts.ingest_csv
 ```
 
-The owner URL is for schema setup and ingestion. The eventual API must connect as a separate role that is subject to row-level security. The local PostgreSQL example binds to loopback.
+The owner URL is for schema setup and ingestion. Set `ASSISTANT_DATABASE_URL` to a separate login granted the assistant role for deployed API processes.
 
 The importer reads the original UTF-8 CSVs, converts values using reflected PostgreSQL types, and emits a JSON summary. Repeating an import counts matching records as duplicates. A reused key with different values is reported as a conflict. Source rows with recoverable errors are reported with their line numbers and produce a nonzero exit status.
 
@@ -33,7 +61,7 @@ Install Python 3.11+ and Tesseract with the English language pack. The Python de
 
 ```powershell
 python -m pip install -r backend/requirements-rag.txt
-docker compose up -d qdrant
+# Start a native Qdrant server or set QDRANT_URL to a reachable instance.
 python -m scripts.ingest_documents
 python -m scripts.query_knowledge "What is the current drip subsidy policy?" --domain schemes
 ```
@@ -203,5 +231,44 @@ npm test
 
 Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to a local Chrome or Chromium binary if using an existing installation.
 To manage the test server yourself, start the production frontend on the loopback port selected by `PLAYWRIGHT_PORT` and run the suite with `PLAYWRIGHT_EXTERNAL_SERVER=1`.
+
+## CI and deployment verification
+
+The [GitHub Actions workflow](.github/workflows/ci.yml) runs on pushes and pull requests. It runs the PostgreSQL import, RAG and mandatory safety/privacy suites, installs frontend dependencies, builds Next.js and runs Playwright. Separate jobs check secrets with redacted Gitleaks output, audit Python and production JavaScript dependencies, build and start the Compose stack with ephemeral credentials, and validate Terraform. External voice and vision tests use mocks. The workflow never deploys to production automatically.
+
+## AWS demonstration deployment
+
+The Terraform reference in `infrastructure/terraform` uses one Amazon Linux 2023 EC2 instance with encrypted gp3 storage, a dedicated VPC, a security group with no inbound rules by default, Session Manager access, private ECR repositories with immutable tags, and a short-retention CloudWatch Logs group. PostgreSQL and Qdrant run on that instance through Compose. Photos stay in PostgreSQL. An optional private S3 bucket is for backups. The base demo uses no load balancer, NAT gateway or managed database.
+
+```shell
+cd infrastructure/terraform
+terraform fmt -check
+terraform init -backend=false
+terraform validate
+```
+
+For a deployment, copy `terraform.tfvars.example` to `terraform.tfvars`, configure AWS authentication outside Terraform, and use `terraform plan -out=demo.tfplan` to review proposed resources and costs. Apply the reviewed plan only after approval. Use an encrypted remote backend with locking for shared deployments. The Terraform code does not contain application secret values.
+
+1. Build and push the backend and frontend images to the ECR outputs using a unique release tag. The frontend build argument `KISANVAANI_API_ORIGIN=http://backend:8000` addresses the Compose backend internally.
+2. Connect to the instance using Session Manager. Install Docker Compose v2, then place the Compose files on the host. Store the passwords, signing key and optional provider keys under the deployment prefix as SSM SecureString parameters, or load them from your organization's secret manager. Populate a host-only `.env` with restrictive file permissions. The instance role can read only the five named application parameters in that prefix using the default SSM key. Set `BACKEND_IMAGE` and `FRONTEND_IMAGE` to the full tagged ECR references.
+3. Configure Docker to authenticate to ECR with the instance role. Run `docker compose pull` and `docker compose up --no-build --wait --wait-timeout 360`. For CloudWatch shipping, set `AWS_LOG_GROUP` and add `-f docker-compose.yml -f infrastructure/docker/compose.aws.yml` to the Compose command. The AWS override ships API, frontend and setup logs. The base Compose configuration uses rotating local container logs.
+4. Use SSM port forwarding to reach the loopback frontend on port 3000. For a public demo, configure DNS and a host HTTPS reverse proxy to that frontend, supply a trusted certificate, and explicitly allow the required IPv4 CIDRs on port 443. PostgreSQL and Qdrant remain unpublished. Use a documented retention and backup policy before handling real farmer data.
+
+### AWS reference estimate
+
+USD estimates checked against AWS pricing on **4 December 2026**, for Linux on demand in **US East (N. Virginia)**. The demo month assumes 40 running hours and 1,000 questions. The always-on comparison assumes 730 hours. Prices exclude taxes and credits.
+
+| Component | Assumption | 40-hour month | 730-hour month |
+| --- | --- | ---: | ---: |
+| Compute | One t3.medium at $0.0418/hour | $1.67 | $30.51 |
+| Database, Qdrant and images | Shared 40 GiB gp3 at $0.08/GiB-month | $3.20 | $3.20 |
+| Public networking | One ephemeral public IPv4 at $0.005/hour while running | $0.20 | $3.65 |
+| ECR registry | 3 GB stored at $0.10/GB-month | $0.30 | $0.30 |
+| CloudWatch | 0.5 GB standard ingestion at $0.50/GB with 7-day storage, rounded | $0.26 | $0.26 |
+| **Estimated base total** | Host, shared storage, registry, IPv4 and logs | **$5.63** | **$37.92** |
+
+[EC2 T3 pricing](https://aws.amazon.com/ec2/instance-types/t3/) · [EBS pricing](https://aws.amazon.com/ebs/pricing/) · [Public IPv4 pricing](https://aws.amazon.com/vpc/pricing/) · [ECR pricing](https://aws.amazon.com/ecr/pricing/) · [CloudWatch pricing](https://aws.amazon.com/cloudwatch/pricing/)
+
+At 1,000 demo questions the base allocation is about **$0.0056 per question**. PostgreSQL and Qdrant have no separate managed-service line items in this architecture. Optional S3 Standard backup storage adds about $0.023 per GB-month plus requests and transfer. Snapshots, DNS/domain registration, Internet egress and log queries can add charges. Local embeddings and OCR are included in compute. Sarvam speech recognition and synthesis and Gemini photo inference add variable usage costs when enabled. Estimate these separately from measured audio minutes, synthesis volume and image/token usage. Stopping the EC2 instance pauses compute and releases the ephemeral public IP. EBS, registry and any retained logs or backups continue billing. [S3 pricing](https://aws.amazon.com/s3/pricing/) · [Sarvam pricing](https://www.sarvam.ai/api-pricing) · [Gemini pricing](https://aistudio.google.com/docs/pricing)
 
 The browser suite uses mocked API responses and a synthetic microphone to verify recording and playback. Testing with a physical microphone or camera and live speech or vision providers remains separate.

@@ -10,7 +10,8 @@
 - [x] Implement owner-scoped crop photo upload and history, deterministic retake checks, configurable vision observations, cited guidance, and the crop photo UI. Verify with mocked vision and live local HTTP.
 - [x] Build and verify the farmer dashboard, role-scoped support views, browser recording and playback, and photo history.
 - [ ] Verify vision with real field photos and live provider credentials.
-- [ ] Dockerize and verify startup, then add CI, Terraform and cost estimates.
+- [x] Add production images, repeatable Compose initialization, CI checks, validated AWS Terraform and a reference cost estimate.
+- [ ] Verify full container startup and volume persistence on a host with a running Docker engine. Observe a hosted CI run before deployment.
 - [ ] Run all 54 evaluation cases and record actual outcomes.
 - [ ] Verify a fresh clone and prepare the submission demo.
 

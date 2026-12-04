@@ -81,3 +81,10 @@ All 64 local tests passed, with zero failures (11 image, 12 voice, 21 assistant,
 - A separate live Chrome smoke test ran against production Next.js, Uvicorn, PostgreSQL and Qdrant. It verified the protected entry, JWT sign-in, sourced dashboard, cited market reply, safety ticket creation and tracking, crop photo upload, and logout. Requests from a second farmer received HTTP 404 for the first farmer's image and ticket. The smoke test's records were removed afterward.
 - Live Sarvam and Gemini calls and physical microphone or camera hardware were outside this run. Sign-in remains demo-token based, and assistant history stays in browser memory.
 - The full backend regression run passed all 65 tests (22 assistant, 11 image, 12 voice, 8 handoff/safety, 1 PostgreSQL and 11 RAG).
+
+## Deployment verification
+
+- Docker Compose v2 validated the base configuration and AWS logging override. An image-build attempt could not connect to the Windows Docker engine pipe. Container builds, Compose startup and Docker volume persistence were not verified on this host. With Docker running, reproduce these checks with `docker compose build backend frontend`, `docker compose up --build --wait --wait-timeout 360` and `docker compose run --rm init`.
+- All 65 backend tests and 10 Playwright tests passed. The native database re-import reported 983 duplicates, zero inserts and zero rejects. The Next.js production build and standalone build passed. A live native FastAPI and standalone Next.js smoke test verified liveness, dependency readiness, frontend access and JWT propagation through the proxy, including rejection of an unauthenticated request.
+- Actionlint accepted the GitHub Actions workflow. Gitleaks passed on the staged repository snapshot, and the production npm audit reported zero vulnerabilities. Hosted CI and the Python advisory audit have not been verified locally.
+- Terraform formatting, initialization with `-backend=false` and validation passed with Terraform 1.12.2 and the locked AWS provider. No AWS plan or apply was run and no cloud resources were created.

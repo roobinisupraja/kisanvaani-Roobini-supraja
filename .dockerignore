@@ -1,0 +1,14 @@
+**
+!backend
+!backend/**
+!scripts
+!scripts/**
+!data
+!data/kisanvaani-data-pack
+!data/kisanvaani-data-pack/**
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+**/quality_tests
+**/eval

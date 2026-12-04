@@ -237,6 +237,8 @@ class AssistantIntegrationTests(unittest.TestCase):
     def test_fastapi_with_real_services(self):
         with TestClient(create_app(self.service, TEST_KEY)) as client:
             self.assertEqual(client.get("/api/status").json()["status"], "ready")
+            self.assertEqual(client.get("/healthz").json(), {"status": "alive"})
+            self.assertEqual(client.get("/readyz").json(), {"status": "ready"})
             self.assertEqual(len(client.get("/api/agents/health").json()["agents"]), 7)
             self.assertEqual(client.get("/docs").status_code, 200)
             self.assertEqual(client.post("/api/assistant", json={"text": "loan balance"}).status_code, 401)

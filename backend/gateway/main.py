@@ -103,6 +103,25 @@ def create_app(service=None, key=None, voice=None, image_provider=None, image_se
         return {"status": "ready" if database == "ready" and rag != "unavailable" else "degraded",
                 "database": database, "rag": rag, "evaluation_clock": EVALUATION_NOW}
 
+    @api.get("/healthz", include_in_schema=False)
+    def health():
+        return {"status": "alive"}
+
+    @api.get("/readyz", include_in_schema=False)
+    def readiness(request: Request):
+        details = status(request)
+        try:
+            with request.app.state.service.database.engine.connect() as connection:
+                connection.exec_driver_sql("SET LOCAL ROLE kisanvaani_assistant")
+                connection.exec_driver_sql("SELECT 1 FROM public.escalation_tickets LIMIT 0")
+                connection.exec_driver_sql("SELECT 1 FROM public.crop_images LIMIT 0")
+                connection.exec_driver_sql("SELECT 1 FROM public.crop_image_analyses LIMIT 0")
+        except SQLAlchemyError:
+            details["status"] = "degraded"
+        if details["status"] != "ready":
+            raise HTTPException(503, "Assistant dependencies are not ready")
+        return {"status": "ready"}
+
     api.include_router(ticket_routes(subject))
     api.include_router(dashboard_routes(subject))
     api.include_router(voice_routes(subject))

@@ -1,0 +1,13 @@
+x-aws-logging: &aws-logging
+  driver: awslogs
+  options:
+    awslogs-region: ${AWS_REGION:-us-east-1}
+    awslogs-group: ${AWS_LOG_GROUP:?Set AWS_LOG_GROUP to the Terraform log_group output}
+
+services:
+  backend:
+    logging: *aws-logging
+  frontend:
+    logging: *aws-logging
+  init:
+    logging: *aws-logging

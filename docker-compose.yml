@@ -1,29 +1,136 @@
+x-backend-image: &backend-image
+  image: ${BACKEND_IMAGE:-kisanvaani-backend:local}
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+x-local-logging: &local-logging
+  driver: local
+x-database-settings: &database-settings
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: ${POSTGRES_DB:-kisanvaani}
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+x-rag-settings: &rag-settings
+  QDRANT_URL: http://qdrant:6333
+  QDRANT_COLLECTION: ${QDRANT_COLLECTION:-kisanvaani_knowledge}
+  ASSISTANT_RAG_ENABLED: ${ASSISTANT_RAG_ENABLED:-1}
+  HF_HUB_DISABLE_XET: "1"
+  RAG_CHUNK_SIZE: ${RAG_CHUNK_SIZE:-700}
+  RAG_CHUNK_OVERLAP: ${RAG_CHUNK_OVERLAP:-100}
+
 services:
   postgres:
     image: postgres:17
+    restart: unless-stopped
+    logging: *local-logging
     environment:
-      POSTGRES_DB: kisanvaani
-      POSTGRES_USER: kisanvaani_owner
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-demo-only}
-    ports:
-      - "127.0.0.1:5432:5432"
+      POSTGRES_DB: ${POSTGRES_DB:-kisanvaani}
+      POSTGRES_USER: ${POSTGRES_USER:-kisanvaani_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    networks: [data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kisanvaani_owner -d kisanvaani"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 3s
-      retries: 12
+      retries: 20
 
   qdrant:
     image: qdrant/qdrant:v1.20.3
+    restart: unless-stopped
+    logging: *local-logging
     environment:
       QDRANT__TELEMETRY_DISABLED: "true"
-    ports:
-      - "127.0.0.1:6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
+    networks: [data]
 
+  init:
+    <<: *backend-image
+    restart: "no"
+    logging: *local-logging
+    command: ["python", "-m", "scripts.container_bootstrap", "init"]
+    environment:
+      <<: [*database-settings, *rag-settings]
+      POSTGRES_USER: ${POSTGRES_USER:-kisanvaani_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    volumes:
+      - model_cache:/cache/huggingface
+    networks: [data, edge]
+
+  backend:
+    <<: *backend-image
+    restart: unless-stopped
+    logging: *local-logging
+    environment:
+      <<: [*database-settings, *rag-settings]
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      VOICE_STT_PROVIDER: ${VOICE_STT_PROVIDER:-sarvam}
+      VOICE_TTS_PROVIDER: ${VOICE_TTS_PROVIDER:-sarvam}
+      SARVAM_STT_MODEL: ${SARVAM_STT_MODEL:-saaras:v4}
+      SARVAM_STT_MODE: ${SARVAM_STT_MODE:-codemix}
+      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v3}
+      SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-}
+      VOICE_LANGUAGES: ${VOICE_LANGUAGES:-en,hi,mr,ta,te,hi-en}
+      VOICE_MAX_UPLOAD_BYTES: ${VOICE_MAX_UPLOAD_BYTES:-3145728}
+      VOICE_MAX_DURATION_SECONDS: ${VOICE_MAX_DURATION_SECONDS:-29}
+      VOICE_MIN_LANGUAGE_PROBABILITY: ${VOICE_MIN_LANGUAGE_PROBABILITY:-0.65}
+      VOICE_MIN_SPEECH_CONFIDENCE: ${VOICE_MIN_SPEECH_CONFIDENCE:-0.60}
+      IMAGE_VISION_PROVIDER: ${IMAGE_VISION_PROVIDER:-gemini}
+      IMAGE_VISION_MODEL: ${IMAGE_VISION_MODEL:-gemini-3.5-flash-lite}
+      IMAGE_MAX_UPLOAD_BYTES: ${IMAGE_MAX_UPLOAD_BYTES:-5242880}
+      IMAGE_MAX_PIXELS: ${IMAGE_MAX_PIXELS:-16000000}
+      IMAGE_MIN_SIDE: ${IMAGE_MIN_SIDE:-256}
+      IMAGE_MIN_VISION_CONFIDENCE: ${IMAGE_MIN_VISION_CONFIDENCE:-0.65}
+      RAG_SCORE_THRESHOLD: ${RAG_SCORE_THRESHOLD:-0.80}
+      ASSISTANT_MIN_CONFIDENCE: ${ASSISTANT_MIN_CONFIDENCE:-0.80}
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - model_cache:/cache/huggingface
+    networks: [data, edge]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 45s
+
+  frontend:
+    image: ${FRONTEND_IMAGE:-kisanvaani-frontend:local}
+    build:
+      context: ./frontend
+      args:
+        KISANVAANI_API_ORIGIN: http://backend:8000
+    restart: unless-stopped
+    logging: *local-logging
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+networks:
+  data:
+    internal: true
+  edge:
 volumes:
   postgres_data:
   qdrant_data:
+  model_cache:
