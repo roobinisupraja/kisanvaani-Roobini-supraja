@@ -72,7 +72,7 @@ The assistant uses a LangGraph state machine. Routing detects intent, language a
 
 The onion question combines market and storage facts. Order payment questions resolve the order first and then query the ledger by that order reference. Unavailable data or conflicting evidence results in escalation or clarification. Numeric facts come from structured records or mock feeds. Scheme documents provide qualitative rules and citations. The assistant leaves individualized eligibility unresolved when title, lease or subsidy history is missing.
 
-The text router uses deterministic language and keyword matching in English, Hindi, Marathi, Telugu and Tamil, with basic Romanized Hindi support. Multilingual E5 embeddings handle semantic document retrieval. The assistant uses fixed response templates for grounded facts and safety outcomes. Voice, image analysis, additional language coverage and real-time weather services are future work. Spray requests cannot yield a positive application recommendation. The weather check can flag rain risk, but the supplied forecast cannot establish a precise safe application window.
+The text router uses deterministic language and keyword matching in English, Hindi, Marathi, Telugu and Tamil, with basic Romanized Hindi support. Multilingual E5 embeddings handle semantic document retrieval. The assistant uses fixed response templates for grounded facts and safety outcomes. Image analysis, additional language coverage and real-time weather services are future work. Spray requests cannot yield a positive application recommendation. The weather check can flag rain risk, but the supplied forecast cannot establish a precise safe application window.
 
 With PostgreSQL and the Qdrant knowledge collection ready, load `DATABASE_URL` and the RAG settings into the process environment. Install and start the API.
 
@@ -115,3 +115,32 @@ Use `GET /api/escalations` and `GET /api/escalations/{ticket_id}` for lists and 
 Ticket list and detail endpoints return a localized message when a response is available. Dashboard clients can poll these endpoints for updates. Delivery is in-app through these API contracts. The current Next.js starter has no signed-in dashboard.
 
 Run `python -m unittest discover -s tests/handoff -v` with `RUN_HANDOFF_TESTS=1`, the PostgreSQL environment, and the handoff migration applied. CI runs the handoff and full assistant suites against the supplied data.
+
+## Voice API
+
+Voice shares the text assistant's JWT, agent workflow, safety gate and ticket persistence. The backend verifies the account before sending audio for transcription. Only the final assistant reply and an actual ticket confirmation, when present, go to text-to-speech. The provider receives the submitted audio and the reply to be spoken. Keep `SARVAM_API_KEY` in your ignored `.env` or server process environment. Never expose it to browser code.
+
+| Setting | Default |
+| --- | --- |
+| `VOICE_STT_PROVIDER`, `VOICE_TTS_PROVIDER` | `sarvam`; set either to `disabled` independently |
+| `SARVAM_API_KEY` | Empty; text stays available and voice recognition returns a configuration error |
+| `SARVAM_STT_MODEL`, `SARVAM_STT_MODE` | `saaras:v4`, `codemix` |
+| `SARVAM_TTS_MODEL`, `SARVAM_TTS_SPEAKER` | `bulbul:v3`, provider default speaker |
+| `VOICE_LANGUAGES` | `en,hi,mr,ta,te,hi-en` |
+| `VOICE_MAX_UPLOAD_BYTES`, `VOICE_MAX_DURATION_SECONDS` | 3 MiB, 29 seconds |
+| `VOICE_MIN_LANGUAGE_PROBABILITY`, `VOICE_MIN_SPEECH_CONFIDENCE` | 0.65 and 0.60, applied when the provider supplies the corresponding score |
+
+The Sarvam adapter uses automatic language detection with code-mixed transcription. It keeps the recognized text and preserves mixed-script terms. The REST contract reports language probability and does not supply an independent transcription confidence field. Other providers can implement `STTProvider` and `TTSProvider` and supply them to `VoiceService`. [Sarvam STT REST reference](https://docs.sarvam.ai/api-reference/speech-to-text/transcribe) · [Sarvam TTS REST reference](https://docs.sarvam.ai/api-reference/text-to-speech/convert)
+
+- `POST /api/voice/transcribe` returns the transcript, detected language, code-mix marker and a recognition status. Empty or low-confidence speech returns a repeat or language clarification prompt.
+- `POST /api/voice/ask` also returns the same structured answer as the text API and optional playback. Both endpoints accept a raw `audio/wav` body or multipart field `file`. Send 16-bit PCM WAV, mono or stereo, at 8–48 kHz. Use query parameter `language` to override the answer language and `playback=false` on `/ask` for text-only results.
+- Playback is base64 WAV in `audio.data`, with `audio.media_type` and `audio.encoding` for a client to decode. If synthesis fails, `audio_status=unavailable` and the text answer and ticket reference remain available. Voice responses use `Cache-Control: no-store`.
+
+```powershell
+$token = python -m scripts.issue_demo_token F0001
+curl.exe -X POST "http://127.0.0.1:8000/api/voice/ask?language=hi" -H "Authorization: Bearer $token" -F "file=@question.wav;type=audio/wav"
+$env:RUN_VOICE_TESTS = '1'
+python -m unittest discover -s tests/voice -v
+```
+
+The voice tests use synthetic WAV files and simulated provider responses. English, Hindi, Marathi, Tamil, Telugu and code-mixed language handling have mock coverage. Real speech recognition accuracy and synthesis quality need live evaluation. The Next.js starter has no recording or playback controls yet.

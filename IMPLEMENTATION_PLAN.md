@@ -3,10 +3,11 @@
 - [x] Inspect workspace, brief, dataset README, CSV schemas, manifest, feed inventory, supplied evaluation rows and image samples.
 - [x] Apply the PostgreSQL schema, verify all 17 imported tables, and test repeat ingestion, foreign keys, and database privacy.
 - [x] Extract all 12 knowledge documents, OCR the scanned circular, and verify multilingual, version-aware Qdrant retrieval and citations.
-- [ ] Deliver a Hindi market or order flow with structured evidence, safety validation, STT and TTS.
+- [ ] Verify the Hindi market or order flow with a real recording and live STT/TTS. The flow and safety checks pass with mocked providers.
 - [x] Implement all seven specialist agents, the LangGraph workflow, the independent response gate, and the authenticated text API.
 - [x] Integrate JWT-scoped expert tickets, verify ticket row-level security, and test assignment, resolution and audit history. Prepare the dashboard API contracts.
-- [ ] Complete multilingual voice, image quality and model integration, and responsive role dashboards.
+- [x] Implement the authenticated multilingual voice API, code-mixed handling, provider abstraction, safe playback and text fallback. Verify with mocked providers and live local HTTP.
+- [ ] Complete image quality and model integration, and responsive role dashboards with recording and playback controls.
 - [ ] Dockerize and verify startup, then add CI, Terraform and cost estimates.
 - [ ] Run all 54 evaluation cases and record actual outcomes.
 - [ ] Verify a fresh clone and prepare the submission demo.

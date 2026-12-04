@@ -59,3 +59,9 @@ The handoff migration applied twice successfully on local PostgreSQL. Eight hand
 Unauthorized reads and writes were checked for another farmer, an unassigned expert, an out-of-district officer and an unauthenticated caller. A direct database query also confirmed that another farmer could not read the ticket's audit events.
 
 The safety tests covered the banned local alias, excess dose, unsupported crop and chemical combination, absent turmeric evidence, and the Nashik rain warning. Independent gate tests rejected a tampered forecast, an unsupported document number and the archived drip circular. All 41 local tests passed (8 handoff/safety, 21 assistant, 11 RAG and 1 PostgreSQL). The repeatable handoff migration ran twice. A live Uvicorn smoke test verified ticket creation, owner isolation, expert response submission and the farmer's resolution notice. GitHub Actions is configured to fail on safety or privacy errors. A hosted workflow run has not been observed.
+
+## Voice verification
+
+All 53 local tests passed, with zero failures (12 voice, 21 assistant, 8 handoff/safety, 11 RAG and 1 PostgreSQL). The Next.js production build passed. Live Uvicorn smoke checks passed with a missing Sarvam key and with injected mock providers. The server kept answering text requests in both configurations.
+
+Mocked recognition and synthesis covered English, Hindi, Marathi, Tamil and Telugu, including Hindi-English and regional-language–English mixes. Tests checked Sarvam's multipart STT and JSON TTS contracts, confidence handling, malformed and oversized audio, JWT scope, matching text and voice evidence, cross-farmer denial, and real ticket creation from a mocked banned-chemical transcript. WAV fixtures were generated in memory. No real Sarvam API calls or speech accuracy measurements were performed.

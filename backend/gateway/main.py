@@ -1,6 +1,6 @@
 """FastAPI entry point for the KisanVaani agent workflow."""
 
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 
 import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -11,35 +11,40 @@ from backend.auth.tokens import signing_key, verify
 from backend.database.assistant_queries import Database, ScopeDenied, assistant_engine
 from backend.expert_handoff.routes import ticket_routes
 from backend.expert_handoff.service import Handoff
+from backend.gateway.assistant import answer_question
 from backend.orchestrator.agent_router import AGENTS
 from backend.orchestrator.orchestrator import Orchestrator
 from backend.orchestrator.state import Answer, Question
 from backend.shared.clock import EVALUATION_NOW
+from backend.voice.routes import voice_routes
+from backend.voice.service import configured_voice
 
 BEARER = HTTPBearer(auto_error=False)
 
 
-def create_app(service=None, key=None):
+def create_app(service=None, key=None, voice=None):
     @asynccontextmanager
     async def lifespan(api: FastAPI):
         api.state.key = key or signing_key()
-        if service is not None:
-            api.state.service = service
-            api.state.handoff = Handoff(service.database)
-            yield
-            return
-        engine = assistant_engine()
-        try:
-            api.state.service = Orchestrator.from_environment(Database(engine))
-            api.state.handoff = Handoff(api.state.service.database)
-            try:
+        with configured_voice() if voice is None else nullcontext(voice) as voice_service:
+            api.state.voice = voice_service
+            if service is not None:
+                api.state.service = service
+                api.state.handoff = Handoff(service.database)
                 yield
+                return
+            engine = assistant_engine()
+            try:
+                api.state.service = Orchestrator.from_environment(Database(engine))
+                api.state.handoff = Handoff(api.state.service.database)
+                try:
+                    yield
+                finally:
+                    api.state.service.close()
             finally:
-                api.state.service.close()
-        finally:
-            engine.dispose()
+                engine.dispose()
 
-    api = FastAPI(title="KisanVaani Assistant", version="0.4.0", lifespan=lifespan)
+    api = FastAPI(title="KisanVaani Assistant", version="0.5.0", lifespan=lifespan)
 
     def subject(request: Request, credential: HTTPAuthorizationCredentials | None = Depends(BEARER)):
         try:
@@ -52,17 +57,8 @@ def create_app(service=None, key=None):
     @api.post("/api/assistant", response_model=Answer, summary="Ask the multi-agent assistant")
     def ask(question: Question, request: Request, verified_subject: str = Depends(subject)):
         try:
-            answer = request.app.state.service.ask(question, verified_subject)
-            if answer.escalation:
-                ticket = request.app.state.handoff.create(
-                    verified_subject, question, answer.escalation, answer.safety_decisions
-                )
-                if ticket:
-                    answer.escalation = answer.escalation.model_copy(update={
-                        "status": "ticket_created", "ticket_id": ticket.ticket_id,
-                        "ticket_status": ticket.status, "message": ticket.message,
-                    })
-            return answer
+            return answer_question(request.app.state.service, request.app.state.handoff,
+                                   question, verified_subject)
         except ScopeDenied:
             raise HTTPException(403, "Authenticated identity is not available") from None
         except SQLAlchemyError:
@@ -96,6 +92,7 @@ def create_app(service=None, key=None):
                 "database": database, "rag": rag, "evaluation_clock": EVALUATION_NOW}
 
     api.include_router(ticket_routes(subject))
+    api.include_router(voice_routes(subject))
     return api
 
 
