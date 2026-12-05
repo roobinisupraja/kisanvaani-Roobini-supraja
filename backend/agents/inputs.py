@@ -26,7 +26,10 @@ def run(ctx: Context, intent: str):
                            evidence=policy(ctx, "inputs", "KB-COOP-SAFE-EN"))
     crops = entities(text, CROPS)
     if len(chemicals) != 1 or len(crops) != 1:
-        return AgentResult(domain="inputs", status="escalate", message="spray_review")
+        evidence = []
+        if not chemicals and crops == ["soybean"] and weather and weather.facts.get("rain_probability_pct") == 0:
+            evidence = [weather] + policy(ctx, "crop_health", "KB-CROP-SOY-HI")
+        return AgentResult(domain="inputs", status="escalate", message="spray_review", evidence=evidence)
     chemical, crop = chemicals[0]["chemical"], crops[0]
     limits = ctx.query.rows("dose_limits", ("chemical", "crop", "target", "dose_unit",
         "max_dose_per_acre", "pre_harvest_interval_days", "max_sprays_per_season",

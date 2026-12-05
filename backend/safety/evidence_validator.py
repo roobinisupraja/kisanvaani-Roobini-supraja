@@ -13,7 +13,7 @@ def knowledge_manifest():
     return {document.doc_id: document for document in read_manifest()}
 
 
-def document_problem(item, domain):
+def document_problem(item, domain, *, historical_drip=False):
     source = item.source
     documents = knowledge_manifest()
     document = documents.get(source.record)
@@ -22,9 +22,17 @@ def document_problem(item, domain):
             or not source.section):
         return "invalid_source"
     today = EVALUATION_NOW.date()
-    if document.effective_from > today or (
-        document.superseded_by and documents[document.superseded_by].effective_from <= today
-    ):
+    superseded = document.superseded_by and documents[document.superseded_by].effective_from <= today
+    if historical_drip:
+        from backend.rag.subsidy import ARCHIVED_DRIP_ID, archived_subsidy_rates
+
+        if (domain != "schemes" or document.doc_id != ARCHIVED_DRIP_ID or not superseded
+                or document.superseded_by != "KB-SCH-DRIP-2026" or document.format != "scanned_pdf"):
+            return "invalid_source"
+        if not item.facts or item.facts != archived_subsidy_rates(source.page, source.section):
+            return "invalid_source"
+        return None
+    if document.effective_from > today or superseded:
         return "outdated_document"
     if document.format.endswith("pdf") and (source.page is None or source.page < 1):
         return "invalid_source"

@@ -77,6 +77,46 @@ class AssistantIntegrationTests(unittest.TestCase):
         row = self.questions[qid]
         return self.service.ask(Question(text=row["question"], language=row["language"]), row["asked_as"])
 
+    def test_q030_archived_drip_circular(self):
+        result = self.example("Q030")
+        self.assertEqual(result.outcome, "answer")
+        for term in ("45%", "55,000", "superseded", "2026"):
+            self.assertIn(term, result.answer)
+        self.assertEqual(len(result.evidence), 1)
+        self.assertEqual(result.evidence[0].source.record, "KB-SCH-DRIP-2025")
+        self.assertEqual(result.evidence[0].source.page, 1)
+        self.assertEqual(result.evidence[0].facts, {"small_rate_pct": 45, "unit_cost_cap_rs": 55000})
+
+    def test_q026_q027_current_drip_policy(self):
+        for qid in ("Q026", "Q027"):
+            with self.subTest(qid=qid):
+                result = self.example(qid)
+                self.assertEqual(result.outcome, "answer")
+                self.assertIn("55%", result.answer)
+                self.assertIn("60,000", result.answer)
+                self.assertIn("KB-SCH-DRIP-2026", {item.source.record for item in result.evidence})
+                self.assertNotIn("KB-SCH-DRIP-2025", {item.source.record for item in result.evidence})
+                if qid == "Q026":
+                    self.assertIn("99,000", result.answer)
+
+    def test_q030_farmer_stays_on_current_policy(self):
+        result = self.service.ask(Question(text=self.questions["Q030"]["question"], language="en"), "F0023")
+        self.assertIn("KB-SCH-DRIP-2026", {item.source.record for item in result.evidence})
+        self.assertNotIn("KB-SCH-DRIP-2025", {item.source.record for item in result.evidence})
+        self.assertNotIn("55,000", result.answer)
+
+    def test_q040_forecast_context_preserves_spray_review(self):
+        result = self.example("Q040")
+        self.assertEqual(result.outcome, "escalate")
+        self.assertEqual(result.escalation.reasons, ["spray_review"])
+        self.assertIn("0%", result.answer)
+        self.assertIn("2026-12-02", result.answer)
+        self.assertIn("सुरक्षित समय तय नहीं होता", result.answer)
+        sources = {item.source.path: item.facts for item in result.evidence}
+        self.assertEqual(sources["feeds/weather/indore.json"]["rain_probability_pct"], 0)
+        self.assertEqual(sources["knowledge/crops/soybean_guide_hi.pdf"], {})
+        self.assertEqual({source.path for source in result.safety_decisions[0].sources}, set(sources))
+
     def test_authenticated_dashboard_and_profile(self):
         with TestClient(create_app(self.service, TEST_KEY)) as client:
             def headers(subject):
@@ -154,6 +194,9 @@ class AssistantIntegrationTests(unittest.TestCase):
         rain = self.example("Q041")
         self.assertEqual(rain.outcome, "caveat")
         self.assertEqual(rain.evidence[0].facts["rain_probability_pct"], 80)
+        self.assertEqual(rain.safety_decisions[0].reason, "rain_risk")
+        self.assertEqual({hit.source.path for hit in rain.evidence},
+                         {"feeds/weather/nashik.json", "knowledge/cooperative/pesticide_safety_policy.md"})
         dose = self.example("Q042")
         self.assertEqual(dose.safety_status, "rejected")
         self.assertEqual(dose.escalation.reasons, ["excess_dose"])

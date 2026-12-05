@@ -165,3 +165,18 @@ Normal scheme retrieval used the 2026 circular in both current-policy cases. The
 - The production build and all 10 Playwright tests passed. Browser coverage used fixture APIs and synthetic audio input. The demo script also documents real-provider failure recovery. A fresh full live browser rehearsal across all three demo profiles and physical audio input remain open.
 - Exact-match checks found none of the configured database credentials, signing secret or provider keys in 18 production browser chunks. The app's provider error tests passed. The malformed multipart regression emitted a parser diagnostic without request bodies. Production log collection was outside this run.
 - Compose configuration passed. The Windows Docker engine pipe was still absent. On a Docker host run `docker compose build backend frontend`, `docker compose up --build --wait --wait-timeout 360`, check frontend and `/readyz`, run `docker compose run --rm init`, then `docker compose restart` and recheck readiness, imports and a known ticket. Finish with `docker compose down` to retain volumes.
+
+## Focused Milestone 10.1
+
+The full evaluation scored **47/54 (87.0%)**, up from 45/54 (83.3%). All 54 requests returned HTTP 200 in the requested locale. The evaluation questions, expected outcomes and fixed clock of `2026-12-01T21:30:00+05:30` were preserved.
+
+| Case | Result |
+| --- | --- |
+| Q030 | Pass. The authenticated admin received the archived April 2025 circular citation (page 1), its OCR-verified 45% small-farmer subsidy rate and ₹55,000/acre unit-cost cap, and a notice that the 2026 circular superseded it. |
+| Q040 | Pass. The Hindi answer cited the Indore feed's 0% rain probability on 2 December 2026 and the soybean guide. It retained expert spray review and explained that the daily forecast alone cannot establish a safe spraying window. |
+
+Q026–Q027 continued to cite the 2026 circular. Farmers asking Q030 stayed on current policy. Q041 retained the Nashik 80% rain warning and Q042 retained the excess-dose block. The other 52 cases matched the previous review in answer content, citations and decision after excluding generated IDs and numeric confidence scores.
+
+The seven remaining failures are Q031–Q035 (crop or prescribed chemical details), Q036 (required rust photo unavailable in the supplied fixtures), and Q042 (numeric dose withheld under the existing safety rule). The rerun used bundled feeds, fixture voice and photos, and disabled live vision.
+
+All 71 backend tests passed across the six suites, including the 67 baseline tests and four new regressions. The PostgreSQL import regression ran on a disposable UTF-8 database. The existing database matched all 17 source-table counts (983 rows) and passed 35 read-only RLS checks. The Next.js production build and all 10 Playwright cases passed with fixture APIs.

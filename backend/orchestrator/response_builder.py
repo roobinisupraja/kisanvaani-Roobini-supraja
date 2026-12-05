@@ -7,6 +7,20 @@ from backend.orchestrator.state import Answer, Escalation, Evidence, State
 from backend.safety.policy_engine import decide, referral_sources
 
 MESSAGES = {
+    "historical_drip": (
+        "The April 2025 circular is archived and was superseded by the 2026 drip subsidy circular.",
+        "अप्रैल 2025 का परिपत्र अभिलेख में है। उसकी जगह 2026 का ड्रिप सब्सिडी परिपत्र लागू है।",
+        "एप्रिल 2025 चे परिपत्रक संग्रहित आहे. त्याऐवजी 2026 चे ठिबक अनुदान परिपत्रक लागू आहे.",
+        "ఏప్రిల్ 2025 సర్క్యులర్ ఆర్కైవ్‌లో ఉంది. దాని స్థానంలో 2026 డ్రిప్ సబ్సిడీ సర్క్యులర్ అమల్లో ఉంది.",
+        "ஏப்ரல் 2025 சுற்றறிக்கை காப்பகத்தில் உள்ளது. அதற்குப் பதிலாக 2026 சொட்டுநீர்ப் பாசன மானியச் சுற்றறிக்கை அமலில் உள்ளது.",
+    ),
+    "daily_spray_forecast": (
+        "A daily rain probability of 0% alone cannot establish a safe spraying window.",
+        "दिन भर के लिए बारिश की 0% संभावना से अकेले छिड़काव का सुरक्षित समय तय नहीं होता।",
+        "दिवसभर पावसाची शक्यता 0% असली तरी केवळ त्यावरून फवारणीची सुरक्षित वेळ ठरत नाही.",
+        "రోజువారీ వర్షం అవకాశం 0% ఉన్నంత మాత్రాన పిచికారీకి సురక్షిత సమయం నిర్ణయించలేం.",
+        "ஒரு நாளுக்கான மழை வாய்ப்பு 0% என்பது மட்டும் தெளிப்பதற்கான பாதுகாப்பான நேரத்தை உறுதிப்படுத்தாது.",
+    ),
     "scheme_estimate": ("This is an upper estimate. A field officer must verify eligibility and actual costs.",
                         "यह अधिकतम अनुमान है। अधिकारी पात्रता और वास्तविक लागत जाँचेंगे।",
                         "हा कमाल अंदाज आहे. अधिकारी पात्रता आणि प्रत्यक्ष खर्च तपासतील.",
@@ -170,6 +184,9 @@ def build_response(state: State) -> Answer:
         handoff, status = [], "approved"
     outcome = {"rejected": "reject", "escalation": "escalate", "clarification": "clarify"}.get(status)
     message = MESSAGES.get(display, MESSAGES["facts"])[LANG_INDEX[language]]
+    if status == "escalation" and any(hit.source.path.startswith("feeds/weather/") for hit in evidence):
+        message = " ".join((MESSAGES["spray_review"][LANG_INDEX[language]],
+                            fact_summary(evidence, language), MESSAGES["daily_spray_forecast"][LANG_INDEX[language]]))
     if display == "restricted_chemical":
         banned = any(hit.source.path == "structured/chemicals.csv" and hit.facts.get("status") == "banned"
                      for hit in rejected[0].evidence)

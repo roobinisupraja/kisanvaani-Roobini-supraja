@@ -6,11 +6,17 @@ import re
 
 from backend.agents.common import Context, documents, grounded, policy, records
 from backend.orchestrator.intent_classifier import has, normalize
-from backend.rag.subsidy import subsidy_rates
+from backend.rag.subsidy import ARCHIVED_DRIP_ID, archived_subsidy_rates, historical_drip_request, subsidy_rates
 
 
 def run(ctx: Context, intent: str):
     text = normalize(ctx.ask.text)
+    if intent == "scheme_policy" and historical_drip_request(ctx.actor.role, ctx.ask.text):
+        for hit in documents(ctx, "schemes", doc_id=ARCHIVED_DRIP_ID, audit=True):
+            facts = archived_subsidy_rates(hit.source.page, hit.source.section)
+            if facts:
+                return grounded("schemes", [hit.model_copy(update={"facts": facts})], "historical_drip")
+        return grounded("schemes", [])
     scheme_id = "SCH-DRIP" if has(text, ("drip", "ठिबक", "ड्रिप", "డ్రిప్")) else None
     if intent == "scheme_application":
         filters = {"scheme_id": scheme_id} if scheme_id else {}

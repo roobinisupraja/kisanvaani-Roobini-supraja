@@ -39,3 +39,12 @@ The rerun covered five response languages and mixed-language fixture transcripts
 - The existing database independently passed 35 live RLS checks and matched all 17 CSV row counts, totaling 983 rows.
 - The Next.js production build passed. All 10 Playwright cases passed with fixture APIs.
 - All 54 evaluation requests returned HTTP 200 and the requested response locale. That transport and locale result is distinct from the 45 rubric passes.
+
+## Focused Milestone 10.1
+
+The full rerun reached **47/54 (87.0%)**. Q030 and Q040 passed, and all 45 previous passes were preserved. The fixed clock remains `2026-12-01T21:30:00+05:30`.
+
+- Q030. Only an authenticated admin asking explicitly about the April 2025 drip circular enters the OCR archive path. The evidence gate checks the cited source metadata, the superseding 2026 circular and the figures extracted from the scanned PDF. Q026–Q027 and a farmer asking the historical question continue to use current policy.
+- Q040. The spray-review response includes the independently validated Indore forecast of 0% rain for 2 December 2026 and cites the soybean guide for context. It explains why the daily forecast alone cannot establish a safe spraying window. The expert handoff, Nashik warning and chemical safety decisions were preserved.
+- Remaining failures. Q031–Q035 still lack required crop or chemical details, Q036 lacks the required rust photo, and Q042 still withholds a numeric dose under the existing safety rule.
+- Verification. All four focused tests and all 71 backend regressions passed across the six suites. The production build and all 10 Playwright cases passed. Read-only checks against the existing database matched all 17 source counts (983 rows) and confirmed 35 RLS assertions.

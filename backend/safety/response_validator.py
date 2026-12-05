@@ -1,6 +1,7 @@
 """Check evidence source classes, private ownership and consistent facts."""
 
 from backend.orchestrator.state import Actor, AgentResult
+from backend.rag.subsidy import historical_drip_request
 from backend.safety.evidence_validator import document_problem, forecast_problem
 
 PRIVATE = {"farmers", "orders", "loans", "ledger", "insurance_claims", "storage_bookings", "subsidy_applications"}
@@ -11,12 +12,18 @@ SOURCES = {
 }
 
 
-def problem(result: AgentResult, actor: Actor, target: str | None, threshold: float, *, expected_scope=None):
+def problem(result: AgentResult, actor: Actor, target: str | None, threshold: float, *, expected_scope=None,
+            question: str | None = None):
     if not result.evidence:
         return "missing_evidence"
+    historical = result.message == "historical_drip"
+    if historical and (result.domain != "schemes" or not historical_drip_request(actor.role, question)):
+        return "outdated_document"
     seen = {}
     for item in result.evidence:
         path = item.source.path
+        if historical and not path.startswith("knowledge/"):
+            return "invalid_source"
         table = path.removeprefix("structured/").removesuffix(".csv") if path.startswith("structured/") else None
         if table is not None:
             if table not in SOURCES.get(result.domain, set()):
@@ -34,7 +41,7 @@ def problem(result: AgentResult, actor: Actor, target: str | None, threshold: fl
         elif path.startswith("knowledge/"):
             if result.domain not in {"crop_health", "schemes", "supply_chain", "finance", "inputs"}:
                 return "invalid_source"
-            issue = document_problem(item, result.domain)
+            issue = document_problem(item, result.domain, historical_drip=historical)
             if issue:
                 return issue
         else:

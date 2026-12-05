@@ -36,6 +36,8 @@ def documents(ctx: Context, domain: str, *, query: str | None = None, **filters)
     evidence = []
     for item in ctx.rag.retrieve(query or ctx.ask.text, domain=domain, limit=3, **filters):
         citation = item.citation
+        if filters.get("audit") and (citation.active or citation.method != "tesseract"):
+            continue
         evidence.append(Evidence(source=Source(path=citation.path, date=citation.effective_from,
                                                record=citation.document_id, page=citation.page,
                                                section=citation.section, version=citation.version),
