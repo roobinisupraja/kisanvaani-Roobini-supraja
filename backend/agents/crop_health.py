@@ -27,7 +27,8 @@ def from_photo(ctx: Context, crops: list[str]):
     if photo.status != "ready":
         return AgentResult(domain="crop_health", status="clarify" if photo.status == "retake" else "escalate",
                            message="retake_photo" if photo.status == "retake" else photo.status)
-    farmer = ctx.query.rows("farmers", ("crops", "state"), farmer_id=ctx.actor.subject)
+    farmer = (ctx.query.rows("farmers", ("crops", "state"), farmer_id=ctx.actor.subject)
+              if ctx.actor.role != "guest" else [])
     if photo.crop:
         specified = entities(normalize(photo.crop), CROPS)
         selected = specified[0] if len(specified) == 1 else normalize(photo.crop)

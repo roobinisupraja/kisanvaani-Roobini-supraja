@@ -1,15 +1,20 @@
 """Authenticated profile and a read-only dashboard sourced from existing agents."""
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 
+from backend.auth.browser import BEARER, COOKIE_OPTIONS, SESSION_COOKIE, bearer_required, require_browser_write
 from backend.database.assistant_queries import ScopeDenied
 from backend.orchestrator.intent_classifier import CROPS
 from backend.orchestrator.state import Actor, Answer, Question
 
 
 class Profile(Actor):
+    role: Literal["farmer", "field_officer", "expert", "admin"]
     name: str
 
 
@@ -42,6 +47,21 @@ def dashboard_routes(subject):
             raise HTTPException(403, "Authenticated identity is not available") from None
         except SQLAlchemyError:
             raise HTTPException(503, "Profile data is unavailable") from None
+
+    @router.post("/api/session", response_model=Profile)
+    def start_session(request: Request, response: Response, verified: str = Depends(subject),
+                      credential: HTTPAuthorizationCredentials | None = Depends(BEARER)):
+        if credential is None:
+            raise bearer_required()
+        actor = profile(request, response, verified)
+        response.set_cookie(SESSION_COOKIE, credential.credentials, **COOKIE_OPTIONS)
+        return actor
+
+    @router.delete("/api/session", status_code=204)
+    def end_session(request: Request, response: Response):
+        require_browser_write(request)
+        response.delete_cookie(SESSION_COOKIE, **COOKIE_OPTIONS)
+        response.headers["Cache-Control"] = "no-store"
 
     @router.get("/api/dashboard", response_model=Overview)
     def overview(request: Request, response: Response, verified: str = Depends(subject)):

@@ -34,8 +34,9 @@ async def read_audio(request: Request, limit: int):
         raise VoiceError(422, code, "Send one WAV file in the file field.") from None
 
 
-def voice_routes(subject):
-    router = APIRouter(prefix="/api/voice", tags=["Voice"])
+def voice_routes(subject, *, public=False):
+    prefix = "/api/public/voice" if public else "/api/voice"
+    router = APIRouter(prefix=prefix, tags=["Voice"])
 
     async def process(request, verified_subject, language, *, ask=False, playback=True, image_id=None):
         service = request.app.state.service
@@ -45,9 +46,11 @@ def voice_routes(subject):
                 with service.database.session(verified_subject) as (_, actor):
                     return actor.language
 
-            preferred = await run_in_threadpool(preferred_language)
+            preferred = "en" if public else await run_in_threadpool(preferred_language)
+            images = request.app.state.guest_images if public else request.app.state.images
+            handoff = None if public else request.app.state.handoff
             if image_id is not None:
-                await run_in_threadpool(request.app.state.images.get, verified_subject, image_id)
+                await run_in_threadpool(images.get, verified_subject, image_id)
             voice.check_request(language)
             audio = await read_audio(request, voice.settings.max_bytes)
             if not ask:
@@ -55,8 +58,7 @@ def voice_routes(subject):
 
             def answer(question):
                 question = question.model_copy(update={"image_id": image_id})
-                return answer_question(service, request.app.state.handoff, question, verified_subject,
-                                       images=request.app.state.images)
+                return answer_question(service, handoff, question, verified_subject, images=images)
 
             return await run_in_threadpool(
                 voice.ask, audio, answer, language=language, preferred=preferred, playback=playback

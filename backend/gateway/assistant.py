@@ -4,7 +4,7 @@ from backend.orchestrator.state import Answer, Question
 
 
 def _persist_ticket(handoff, question, answer, subject, session=None):
-    if answer.escalation:
+    if handoff is not None and answer.escalation:
         ticket = handoff.create(subject, question, answer.escalation, answer.safety_decisions, session=session)
         if ticket:
             answer.escalation = answer.escalation.model_copy(update={
@@ -13,10 +13,16 @@ def _persist_ticket(handoff, question, answer, subject, session=None):
             })
 
 
+def ask_service(service, handoff, question, subject, *, photo=None):
+    if handoff is None:
+        return service.ask_public(question, photo=photo)
+    return service.ask(question, subject, photo=photo)
+
+
 def analyze_question(service, handoff, images, question, subject, crop=None):
     return images.analyze(
         subject, question, crop=crop,
-        run=lambda scoped_question, photo: service.ask(scoped_question, subject, photo=photo),
+        run=lambda scoped_question, photo: ask_service(service, handoff, scoped_question, subject, photo=photo),
         persist_ticket=lambda scoped_question, answer, session: _persist_ticket(
             handoff, scoped_question, answer, subject, session
         ),
@@ -26,6 +32,6 @@ def analyze_question(service, handoff, images, question, subject, crop=None):
 def answer_question(service, handoff, question: Question, subject: str, *, images=None) -> Answer:
     if question.image_id is not None:
         return analyze_question(service, handoff, images, question, subject).assistant
-    answer = service.ask(question, subject)
+    answer = ask_service(service, handoff, question, subject)
     _persist_ticket(handoff, question, answer, subject)
     return answer

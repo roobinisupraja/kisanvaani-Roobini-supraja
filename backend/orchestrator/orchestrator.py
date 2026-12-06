@@ -5,7 +5,7 @@ import os
 from backend.agents.common import Context
 from backend.database.assistant_queries import Database
 from backend.images.observations import PhotoContext
-from backend.orchestrator.state import Answer, Question
+from backend.orchestrator.state import Actor, Answer, Question
 from backend.orchestrator.workflow import build_workflow
 from backend.rag.embeddings import embedding_from_environment
 from backend.rag.retriever import Retriever
@@ -36,6 +36,12 @@ class Orchestrator:
 
     def ask(self, question: Question, verified_subject: str, *, photo: PhotoContext | None = None) -> Answer:
         with self.database.session(verified_subject) as (query, actor):
+            context = Context(question, actor, query, self.retriever, photo=photo)
+            return self.workflow.invoke({"question": question, "actor": actor}, context=context)["answer"]
+
+    def ask_public(self, question: Question, *, photo: PhotoContext | None = None) -> Answer:
+        actor = Actor(subject="", role="guest")
+        with self.database.public_session() as query:
             context = Context(question, actor, query, self.retriever, photo=photo)
             return self.workflow.invoke({"question": question, "actor": actor}, context=context)["answer"]
 

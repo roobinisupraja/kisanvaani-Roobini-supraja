@@ -2,17 +2,18 @@
 
 from contextlib import asynccontextmanager, nullcontext
 
-import jwt
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.exc import SQLAlchemyError
 
-from backend.auth.tokens import signing_key, verify
+from backend.auth.browser import subject
+from backend.auth.tokens import signing_key
 from backend.database.assistant_queries import Database, ScopeDenied, assistant_engine
 from backend.expert_handoff.routes import ticket_routes
 from backend.expert_handoff.service import Handoff
 from backend.gateway.assistant import answer_question
 from backend.gateway.dashboard import dashboard_routes
+from backend.gateway.guest_images import GuestImages
+from backend.gateway.public import GuestBudget, public_routes
 from backend.images.errors import ImageError
 from backend.images.provider import configured_provider
 from backend.images.routes import image_http_error, image_routes
@@ -24,9 +25,6 @@ from backend.shared.clock import EVALUATION_NOW
 from backend.voice.routes import voice_routes
 from backend.voice.service import configured_voice
 
-BEARER = HTTPBearer(auto_error=False)
-
-
 def create_app(service=None, key=None, voice=None, image_provider=None, image_settings=None):
     @asynccontextmanager
     async def lifespan(api: FastAPI):
@@ -35,18 +33,20 @@ def create_app(service=None, key=None, voice=None, image_provider=None, image_se
         voice_context = configured_voice() if voice is None else nullcontext(voice)
         with voice_context as voice_service, provider_context as provider:
             api.state.voice = voice_service
+            settings = image_settings or ImageSettings.from_environment()
+            api.state.guest_images = GuestImages(provider, settings)
+            api.state.guest_budget = GuestBudget()
             if service is not None:
                 api.state.service = service
                 api.state.handoff = Handoff(service.database)
-                api.state.images = CropImages(service.database, provider, image_settings or ImageSettings.from_environment())
+                api.state.images = CropImages(service.database, provider, settings)
                 yield
                 return
             engine = assistant_engine()
             try:
                 api.state.service = Orchestrator.from_environment(Database(engine))
                 api.state.handoff = Handoff(api.state.service.database)
-                api.state.images = CropImages(api.state.service.database, provider,
-                                              image_settings or ImageSettings.from_environment())
+                api.state.images = CropImages(api.state.service.database, provider, settings)
                 try:
                     yield
                 finally:
@@ -55,14 +55,6 @@ def create_app(service=None, key=None, voice=None, image_provider=None, image_se
                 engine.dispose()
 
     api = FastAPI(title="KisanVaani Assistant", version="0.7.0", lifespan=lifespan)
-
-    def subject(request: Request, credential: HTTPAuthorizationCredentials | None = Depends(BEARER)):
-        try:
-            if credential is not None:
-                return verify(credential.credentials, request.app.state.key)
-        except jwt.InvalidTokenError:
-            pass
-        raise HTTPException(401, "Valid bearer token required", headers={"WWW-Authenticate": "Bearer"})
 
     @api.post("/api/assistant", response_model=Answer, summary="Ask the multi-agent assistant")
     def ask(question: Question, request: Request, verified_subject: str = Depends(subject)):
@@ -122,6 +114,7 @@ def create_app(service=None, key=None, voice=None, image_provider=None, image_se
             raise HTTPException(503, "Assistant dependencies are not ready")
         return {"status": "ready"}
 
+    api.include_router(public_routes())
     api.include_router(ticket_routes(subject))
     api.include_router(dashboard_routes(subject))
     api.include_router(voice_routes(subject))

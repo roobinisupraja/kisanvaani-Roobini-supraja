@@ -2,29 +2,37 @@
 
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Suspense, useEffect, useState } from 'react';
-import { AnswerView } from '../ui/evidence';
-import { displayDate } from '../ui/locale';
-import { FarmerOnly, RemoteState, useRemote, useSession } from '../ui/session';
+import { Suspense, useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
+import { AnswerView } from '../../components/evidence';
+import { displayDate } from '../../lib/locale';
+import { useSession } from '../../components/session';
+import { PageHeading, RemoteState } from '../../components/primitives';
+import { Camera, ImagePlus, ScanLine } from 'lucide-react';
+import { errorMessage, type Api } from '../../lib/api';
+import { useRemote } from '../../lib/use-remote';
+
+const loadImages = (api: Api) => api.images(20);
+const loadImage = (api: Api, id: string) => api.image(id);
+const loadAnalyses = (api: Api, id: string) => api.analyses(id);
 
 export default function CropPhotoPage() {
-  return <FarmerOnly><Suspense><CropPhoto /></Suspense></FarmerOnly>;
+  return <Suspense><CropPhoto /></Suspense>;
 }
 
 function CropPhoto() {
-  const { api, uploadPhoto, language, t } = useSession();
+  const { api, language, t, guest } = useSession();
   const params = useSearchParams();
   const [selected, setSelected] = useState(params.get('image_id') || '');
-  const [file, setFile] = useState(null);
+  const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState('');
   const [crop, setCrop] = useState('');
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState('');
-  const [progress, setProgress] = useState(null);
+  const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState('');
-  const uploads = useRemote('/api/images?limit=20');
-  const receipt = useRemote(selected ? '/api/images/' + encodeURIComponent(selected) : null);
-  const history = useRemote(selected ? '/api/images/' + encodeURIComponent(selected) + '/analyses' : null);
+  const uploads = useRemote(api, loadImages, 'uploads');
+  const receipt = useRemote(api, loadImage, selected);
+  const history = useRemote(api, loadAnalyses, selected);
 
   useEffect(() => {
     if (!file) { setPreview(''); return; }
@@ -33,55 +41,57 @@ function CropPhoto() {
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
-  function choose(event) {
-    setFile(event.target.files[0] || null);
+  function choose(event: ChangeEvent<HTMLInputElement>) {
+    const next = event.target.files?.[0];
+    event.target.value = '';
+    if (!next) return;
+    setFile(next);
     setSelected('');
     setError('');
   }
 
-  async function upload(event) {
+  async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file) return;
     setBusy('upload'); setProgress(0); setError('');
     try {
-      const result = await uploadPhoto(file, setProgress);
+      const result = await api.uploadPhoto(file, setProgress);
       setSelected(result.image_id);
       uploads.refresh();
-    } catch (exc) { setError(exc.message); }
+    } catch (exc) { setError(errorMessage(exc)); }
     finally { setBusy(''); setProgress(null); }
   }
 
-  async function analyze(event) {
+  async function analyze(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy('analysis'); setError('');
     try {
-      await api('/api/images/' + encodeURIComponent(selected) + '/analyze', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ language, ...(crop.trim() && { crop: crop.trim() }),
-          ...(question.trim() && { question: question.trim() }) }),
-      });
+      await api.analyze(selected, { language, crop: crop.trim() || undefined, question: question.trim() || undefined });
       history.refresh();
-    } catch (exc) { setError(exc.message); }
+    } catch (exc) { setError(errorMessage(exc)); }
     finally { setBusy(''); }
   }
 
   return <div className="stack">
-    <h1>{t('photo')}</h1>
+    <PageHeading title={t('photo')} description="Check a crop photo for visible symptoms and get guidance on what to do next." />
     {error && <p role="alert" className="warning" lang="en">{error}</p>}
     <div className="photo-layout">
       <div className="stack">
-        <form className="panel stack" onSubmit={upload}>
+        <form className="panel stack upload-panel" onSubmit={upload}>
+          <h2 lang="en">Upload a crop photo</h2>
+          {guest && <p className="muted" lang="en">Guest uploads and reports are temporary and available only in this browser.</p>}
+          {!preview && <div className="upload-placeholder" lang="en"><ImagePlus size={37} aria-hidden /><strong>Show the affected part of the plant</strong><p>Take a sharp, well-lit photo in JPEG or PNG format.</p></div>}
           {preview && <img className="photo-preview" src={preview} alt="Selected crop photo preview" />}
           <div className="actions" lang="en">
             <label className="file-button">Choose JPEG or PNG
               <input type="file" accept="image/jpeg,image/png" onChange={choose} disabled={!!busy} />
             </label>
-            <label className="file-button">Use camera
+            <label className="file-button"><Camera size={17} aria-hidden /> Use camera
               <input type="file" accept="image/jpeg,image/png" capture="environment" onChange={choose} disabled={!!busy} />
             </label>
           </div>
-          <button disabled={!file || !!busy} lang="en">Check photo quality</button>
-          {progress !== null && <progress value={progress} max={100} aria-label="Upload progress" />}
+          <button disabled={!file || !!busy} lang="en"><ScanLine size={17} aria-hidden /> Check photo quality</button>
+          {progress !== null && <div role="status" lang="en"><progress value={progress} max={100} aria-label="Upload progress" />Uploading {progress}%</div>}
         </form>
         <section className="panel"><h2>{t('photoRecent')}</h2><RemoteState state={uploads} />
           {uploads.data?.length ? <ul className="plain-list">{uploads.data.map(item => <li key={item.image_id}>
@@ -94,7 +104,7 @@ function CropPhoto() {
       </div>
       <div className="stack">
         <section className="panel">
-          <RemoteState state={receipt} />
+          <h2 lang="en">Photo review</h2><RemoteState state={receipt} />
           {receipt.data?.quality.status === 'retake' && <div className="warning" role="status">
             <h2 lang="en">Retake the photo</h2><ul>{receipt.data.guidance.map(note => <li key={note}>{note}</li>)}</ul>
           </div>}
@@ -108,11 +118,12 @@ function CropPhoto() {
               <Link className="button subtle" href={'/assistant?image_id=' + encodeURIComponent(selected)}>{t('ask')}</Link>
             </div>
           </form>}
-          {!selected && <p lang="en">Place the affected part in the center of the photo.</p>}
+          {!selected && <p lang="en">Upload a photo and check its quality to start an analysis.</p>}
         </section>
+        {busy === 'analysis' && <p className="loading muted" role="status" lang="en">Analyzing your photo…</p>}
         <RemoteState state={history} />
         {history.data?.map(row => <article key={row.analysis_id} className="panel">
-          <p className="muted">{displayDate(row.created_at, language)}</p><AnswerView answer={row.assistant} />
+          <p className="muted">{displayDate(row.created_at, language)}</p><AnswerView answer={row.assistant} showConfidence />
         </article>)}
       </div>
     </div>

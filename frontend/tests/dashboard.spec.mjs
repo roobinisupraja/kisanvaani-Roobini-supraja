@@ -1,6 +1,9 @@
 
 import { expect, test } from '@playwright/test';
 
+const sessionCookie = '__Host-kisanvaani_session';
+const sessionValue = 'test-session';
+
 const photoId = '37c7554a-6a42-43a7-881c-b2200dcfc153';
 const ticketId = '5c0668cb-a0c1-4135-a687-43a9d9416f98';
 const answer = {
@@ -33,13 +36,32 @@ async function mockApi(page, opts = {}) {
   await page.route('**/api/**', async route => {
     const req = route.request();
     const url = new URL(req.url());
-    const path = url.pathname;
+    const publicRoute = url.pathname.startsWith('/api/public/');
+    const path = url.pathname.replace('/api/public/', '/api/');
     const method = req.method();
-    calls.push({ path, method, query: url.searchParams, data: req.postDataBuffer() });
-    const send = (json, status = 200) => route.fulfill({ json, status });
-    if (req.headers().authorization !== 'Bearer test-session') return send({ detail: 'Valid bearer token required' }, 401);
-    if (path === '/api/session') return send({ subject: role === 'farmer' ? 'F0001' : 'S101', name: 'Test Account',
-      role, district: 'Indore', language: 'en' });
+    calls.push({ path: url.pathname, method, query: url.searchParams, data: req.postDataBuffer() });
+    const send = (json, status = 200, headers = {}) => route.fulfill({ json, status, headers });
+    const headers = await req.allHeaders();
+    const cookie = headers.cookie?.split('; ').find(item => item.startsWith(sessionCookie + '='))?.split('=')[1];
+    const cookieAttributes = '; Path=/; Secure; HttpOnly; SameSite=Lax';
+    const profile = { subject: role === 'farmer' ? 'F0001' : 'S101', name: 'Test Account', role, district: 'Indore', language: 'en' };
+    if (path === '/api/session' && method === 'POST') {
+      if (headers.authorization !== 'Bearer ' + sessionValue) return send({ detail: 'Valid bearer token required' }, 401);
+      return send(profile, 200, { 'Set-Cookie': sessionCookie + '=' + sessionValue + cookieAttributes });
+    }
+    if (path === '/api/session' && method === 'DELETE') {
+      expect(headers['x-kisanvaani-session']).toBe('1');
+      return route.fulfill({ status: 204, headers: { 'Set-Cookie': sessionCookie + '=; Max-Age=0' + cookieAttributes } });
+    }
+    if (path === '/api/session' && opts.sessionUnavailable && calls.length === 1) return send({ detail: 'Profile data is unavailable' }, 503);
+    if (cookie === 'expired' || cookie === 'invalid') {
+      return send({ detail: { code: 'session_' + cookie, message: 'Your session is ' + cookie + '. Sign in again.' } }, 401,
+        { 'Set-Cookie': sessionCookie + '=; Max-Age=0' + cookieAttributes });
+    }
+    if (!publicRoute && cookie !== sessionValue) return send({ detail: 'Valid bearer token required' }, 401);
+    expect(headers.authorization).toBeUndefined();
+    if (method === 'POST') expect(headers['x-kisanvaani-session']).toBe('1');
+    if (path === '/api/session') return send(profile);
     if (opts.expired && path === '/api/assistant' && req.postDataJSON().text === 'Check the price') {
       return send({ detail: 'Token expired' }, 401);
     }
@@ -57,7 +79,10 @@ async function mockApi(page, opts = {}) {
     if (path === '/api/images/' + photoId + '/analyses') return send([{ image_id: photoId, analysis_id: 'a1',
       assistant: answer, created_at: photo.created_at }]);
     if (path === '/api/images/' + photoId + '/analyze') return send({ assistant: answer });
-    if (path === '/api/assistant') return send({ ...answer, language: req.postDataJSON().language });
+    if (path === '/api/assistant') {
+      const question = req.postDataJSON();
+      return send(opts.assistantAnswers?.[question.text] ?? { ...answer, language: question.language });
+    }
     if (path === '/api/voice/ask') return opts.voiceDown
       ? send({ detail: { message: 'Voice provider credentials are unavailable.' } }, 503)
       : send({ speech: { transcript: 'Soybean price' }, assistant: answer, audio_status: 'ready',
@@ -67,18 +92,18 @@ async function mockApi(page, opts = {}) {
   return calls;
 }
 
-async function login(page, route = '/') {
+async function login(page, route = '/support') {
   await page.goto(route);
   await page.getByLabel('Session token').fill('test-session');
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('link', { name: 'Profile' })).toBeVisible();
+  await expect(page.locator('summary').filter({ hasText: 'Profile' })).toBeVisible();
 }
 
 test('protected routes, sign-in, dashboard data and logout', async ({ page }) => {
   const calls = await mockApi(page);
   await page.goto('/support');
   await expect(page.getByRole('heading', {name:'Sign in'})).toBeVisible();
-  expect(calls).toHaveLength(0);
+  expect(calls.map(({ path, method }) => [method, path])).toEqual([['GET', '/api/session']]);
   await page.getByLabel('Session token').fill('bad-session');
   await page.getByRole('button', {name:'Sign in'}).click();
   await expect(page.getByRole('alert').filter({hasText:'Valid bearer token required'})).toBeVisible();
@@ -90,13 +115,105 @@ test('protected routes, sign-in, dashboard data and logout', async ({ page }) =>
   await expect(page.getByText('4850', {exact:true})).toBeVisible();
   await expect(page.getByText(/indore.json/)).toBeVisible();
   expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+  expect(await page.evaluate(() => document.cookie)).not.toContain(sessionCookie);
+  expect((await page.context().cookies()).find(cookie => cookie.name === sessionCookie)).toMatchObject({
+    httpOnly: true, secure: true, sameSite: 'Lax',
+  });
 
+  await page.locator('summary').filter({ hasText: 'Profile' }).click();
+  await expect(page.getByRole('link', { name: 'Profile' })).toBeVisible();
   await page.getByRole('button', {name:'Sign out'}).click();
 
-  await expect(page.getByRole('heading', {name:'Sign in'})).toBeVisible();
-  await expect(page.locator('.topbar-name')).toHaveCount(0);
+  await expect(page.getByRole('heading', {name:'Welcome'})).toBeVisible();
   await expect(page.getByText('Test Account')).toHaveCount(0);
   await expect(page.getByRole('button', {name:'Sign out'})).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
+});
+
+async function seedSession(page, value) {
+  await page.route('**/__test-session', route => route.fulfill({
+    status: 204,
+    headers: { 'Set-Cookie': sessionCookie + '=' + value + '; Path=/; Secure; HttpOnly; SameSite=Lax' },
+  }), { times: 1 });
+  await page.evaluate(() => fetch('/__test-session', { method: 'POST' }));
+  expect((await page.context().cookies()).find(cookie => cookie.name === sessionCookie)?.value).toBe(value);
+}
+
+test('restores a farmer session on startup and refresh, with one check per load', async ({ page }) => {
+  const calls = await mockApi(page);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  await expect.poll(() => calls.filter(call => call.path === '/api/session').length).toBe(1);
+  calls.length = 0;
+  await seedSession(page, sessionValue);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  expect(calls.filter(call => call.path === '/api/session')).toHaveLength(1);
+  await page.getByRole('link', { name: 'Assistant', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Assistant' })).toBeVisible();
+  expect(calls.filter(call => call.path === '/api/session')).toHaveLength(1);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Assistant' })).toBeVisible();
+  expect(calls.filter(call => call.path === '/api/session')).toHaveLength(2);
+});
+
+test('restores a cooperative expert session in the scoped queue', async ({ page }) => {
+  await mockApi(page, { role: 'expert' });
+  await page.goto('/support');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await seedSession(page, sessionValue);
+  await page.reload();
+  await expect(page).toHaveURL(/\/support$/);
+  await expect(page.getByRole('heading', { name: 'Expert support' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Crop photo' })).toHaveCount(0);
+});
+
+for (const state of ['expired', 'invalid']) {
+  test('rejects an ' + state + ' browser session on protected routes', async ({ page }) => {
+    const calls = await mockApi(page);
+    await page.goto('/support');
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await seedSession(page, state);
+    calls.length = 0;
+    await page.goto('/support');
+    await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    await expect(page.getByRole('status')).toContainText(state);
+    expect(calls.map(call => call.path)).toEqual(['/api/session']);
+    expect((await page.context().cookies()).find(cookie => cookie.name === sessionCookie)).toBeUndefined();
+  });
+}
+
+test('session check failure can be retried without losing the browser cookie', async ({ page }) => {
+  await mockApi(page, { sessionUnavailable: true });
+  await page.goto('/support');
+  await expect(page.getByRole('alert').filter({ hasText: 'could not check' })).toBeVisible();
+  await seedSession(page, sessionValue);
+  await page.getByRole('button', { name: 'Retry session check' }).click();
+  await expect(page.getByRole('heading', { name: 'Expert support' })).toBeVisible();
+});
+
+test('fresh browser opens all public farmer pages and uses only guest APIs', async ({ page }) => {
+  const calls = await mockApi(page);
+  expect(await page.context().cookies()).toEqual([]);
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Welcome' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toHaveCount(0);
+  expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  for (const name of ['Market prices', 'Weather', 'Schemes', 'Crop photo', 'Assistant']) {
+    await nav.getByRole('link', { name, exact: true }).click();
+    await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+  }
+  await page.getByLabel('Your question').fill('What is the soybean price?');
+  await page.getByRole('button', { name: 'Send question' }).click();
+  await expect(page.getByRole('heading', { name: 'What is the soybean price?' })).toBeVisible();
+  expect(calls.some(call => call.path === '/api/public/assistant')).toBe(true);
+  expect(calls.every(call => call.path === '/api/session' || call.path.startsWith('/api/public/'))).toBe(true);
+  await nav.getByRole('link', { name: 'Expert support' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  expect(calls.some(call => call.path === '/api/escalations')).toBe(false);
 });
 
 test('assistant history, selected language and image-linked follow-up', async ({ page }) => {
@@ -106,8 +223,8 @@ test('assistant history, selected language and image-linked follow-up', async ({
   await page.getByLabel('Your question').fill('What is the soybean price?');
   await page.getByRole('button', {name:'Send question'}).click();
   await expect(page.getByRole('heading', {name:'What is the soybean price?'})).toBeVisible();
-  await expect(page.getByText(/mandi_prices.csv/)).toBeVisible();
-  await page.getByLabel('Language').selectOption('mr');
+  await expect(page.getByText('mandi_prices.csv', { exact: true })).toBeVisible();
+  await page.getByLabel('Assistant answer language', { exact: true }).selectOption('mr');
   await expect(page.getByRole('heading', {name:'सहाय्यक'})).toBeVisible();
   await page.getByLabel('तुमचा प्रश्न').fill('कांद्याचा भाव?');
   await page.getByRole('button', {name:'प्रश्न पाठवा'}).click();
@@ -118,6 +235,61 @@ test('assistant history, selected language and image-linked follow-up', async ({
   await page.getByRole('button', {name:/800 × 600/}).click();
   await page.getByRole('link', {name:'किसानवाणीला विचारा'}).click();
   await expect(page.getByText('Photo attached')).toBeVisible();
+});
+
+test('mobile assistant can switch and search conversations and expand citations', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await mockApi(page);
+  await page.goto('/assistant');
+  const input = page.getByLabel('Your question');
+  const thread = page.getByRole('region', { name: 'Conversation messages' });
+  const send = page.getByRole('button', { name: 'Send question' });
+  await input.fill('Indore soybean prices');
+  await send.click();
+  await expect(thread.getByRole('heading', { name: 'Indore soybean prices' })).toBeVisible();
+  await thread.getByText('mandi_prices.csv', { exact: true }).click();
+  await expect(thread.getByText('structured/mandi_prices.csv', { exact: true })).toBeVisible();
+  await input.fill('Compare soybean prices again');
+  await send.click();
+  await expect(thread.getByRole('heading', { name: 'Compare soybean prices again' })).toBeVisible();
+  await page.getByRole('button', { name: 'New conversation' }).click();
+  await expect(thread.getByRole('heading', { name: 'Indore soybean prices' })).toHaveCount(0);
+  await input.fill('Forecast for Indore');
+  await send.click();
+  await expect(thread.getByRole('heading', { name: 'Forecast for Indore' })).toBeVisible();
+  await page.getByRole('button', { name: 'History', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search conversations' }).fill('again');
+  await expect(page.getByRole('button', { name: 'Forecast for Indore' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Indore soybean prices' }).click();
+  await expect(thread.getByRole('heading', { name: 'Compare soybean prices again' })).toBeVisible();
+  await expect(thread.getByRole('heading', { name: 'Forecast for Indore' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit last question' }).click();
+  await expect(input).toHaveValue('Compare soybean prices again');
+  const before = await send.boundingBox();
+  await thread.evaluate(el => { el.scrollTop = 0; });
+  expect((await send.boundingBox()).y).toBe(before.y);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('assistant displays privacy blocks and confirmed expert escalations', async ({ page }) => {
+  await mockApi(page, { assistantAnswers: {
+    'Show another account': { ...answer, outcome: 'reject', evidence: [], answer: 'That information is private.' },
+    'Ask an expert to review': { ...answer, outcome: 'escalate', answer: 'An expert should review this.',
+      escalation: { ticket_id: ticketId, ticket_status: 'PENDING', message: 'Your expert request was saved.' } },
+  } });
+  await login(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Assistant' }).click();
+  const input = page.getByLabel('Your question');
+  const send = page.getByRole('button', { name: 'Send question' });
+  await input.fill('Show another account');
+  await send.click();
+  await expect(page.getByText('Request blocked', { exact: true })).toBeVisible();
+  await expect(page.getByText('That information is private.', { exact: true })).toBeVisible();
+  await input.fill('Ask an expert to review');
+  await send.click();
+  await expect(page.getByText('Awaiting assignment', { exact: true })).toBeVisible();
+  const thread = page.getByRole('region', { name: 'Conversation messages' });
+  await expect(thread.getByRole('link', { name: 'Expert support' })).toHaveAttribute('href', '/support?ticket_id=' + ticketId);
 });
 
 test('permission denial, WAV upload and working HTML audio', async ({ page }) => {
@@ -133,11 +305,12 @@ test('permission denial, WAV upload and working HTML audio', async ({ page }) =>
   await expect(page.getByRole('alert').filter({hasText:'Microphone permission denied'})).toBeVisible();
   await page.getByLabel('Upload WAV').setInputFiles({ name:'input.wav', mimeType:'audio/wav', buffer:wav });
   await page.getByRole('button', {name:'Send audio'}).click();
-  const audio = page.getByLabel('Spoken answer');
-  await expect(audio).toBeVisible();
-  await expect.poll(() => audio.evaluate(el => el.readyState)).toBeGreaterThan(0);
-  await audio.evaluate(el => el.play());
-  await expect.poll(() => audio.evaluate(el => el.currentTime)).toBeGreaterThan(0);
+  const player = page.getByRole('group', { name: 'Spoken answer' });
+  await expect(player).toBeVisible();
+  const play = player.getByRole('button', { name: 'Play spoken answer' });
+  await expect(play).toBeEnabled();
+  await play.click();
+  await expect.poll(() => player.locator('audio').evaluate(el => el.currentTime)).toBeGreaterThan(0);
 });
 
 test('browser records a PCM WAV from a synthetic microphone', async ({ page, context }) => {
@@ -151,7 +324,7 @@ test('browser records a PCM WAV from a synthetic microphone', async ({ page, con
   await page.waitForTimeout(750);
   await stop.click();
   await page.getByRole('button', {name:'Send audio'}).click();
-  await expect(page.getByLabel('Spoken answer')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Spoken answer' })).toBeVisible();
   const voice = calls.find(call => call.path === '/api/voice/ask');
   expect(voice.data.includes(Buffer.from('RIFF'))).toBe(true);
   expect(voice.data.includes(Buffer.from('WAVE'))).toBe(true);
@@ -169,8 +342,8 @@ test('voice-provider failure preserves text and expired requests clear session h
   await expect(page.getByRole('heading', {name:'Soybean price'})).toBeVisible();
   await page.getByLabel('Your question').fill('Check the price');
   await page.getByRole('button', {name:'Send question'}).click();
-  await expect(page.getByRole('status')).toContainText('session expired');
-  await expect(page.getByRole('heading', {name:'Sign in'})).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'session expired' })).toBeVisible();
+  await expect(page.getByRole('heading', {name:'Assistant'})).toBeVisible();
   await expect(page.getByRole('heading', {name:'Soybean price'})).toHaveCount(0);
 });
 

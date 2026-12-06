@@ -30,12 +30,19 @@ def records(table: str, rows: list[dict], *, key: str | None = None, owner: str 
     return evidence
 
 
+PUBLIC_DOCUMENTS = frozenset({
+    "KB-COOP-SAFE-EN", "KB-CROP-COT-EN", "KB-CROP-PAD-EN", "KB-CROP-SOY-HI", "KB-SCH-DRIP-2026",
+})
+
+
 def documents(ctx: Context, domain: str, *, query: str | None = None, **filters):
     if ctx.rag is None:
         return []
     evidence = []
     for item in ctx.rag.retrieve(query or ctx.ask.text, domain=domain, limit=3, **filters):
         citation = item.citation
+        if ctx.actor.role == "guest" and citation.document_id not in PUBLIC_DOCUMENTS:
+            continue
         if filters.get("audit") and (citation.active or citation.method != "tesseract"):
             continue
         evidence.append(Evidence(source=Source(path=citation.path, date=citation.effective_from,

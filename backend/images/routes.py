@@ -31,8 +31,12 @@ def image_http_error(exc):
     return HTTPException(503, "Image data service unavailable.")
 
 
-def image_routes(subject):
-    router = APIRouter(prefix="/api/images", tags=["Crop images"])
+def image_routes(subject, *, public=False):
+    prefix = "/api/public/images" if public else "/api/images"
+    router = APIRouter(prefix=prefix, tags=["Crop images"])
+
+    def image_service(request):
+        return request.app.state.guest_images if public else request.app.state.images
 
     def run(response, operation, *args):
         response.headers["Cache-Control"] = "no-store"
@@ -43,7 +47,7 @@ def image_routes(subject):
 
     @router.post("", response_model=ImageReceipt, status_code=201, openapi_extra=UPLOAD_SCHEMA)
     async def upload(request: Request, response: Response, verified: str = Depends(subject)):
-        images = request.app.state.images
+        images = image_service(request)
         try:
             await run_in_threadpool(images.authorize, verified)
             raw = await read_upload(request, images.settings.max_bytes, {"image/jpeg", "image/png"})
@@ -58,12 +62,12 @@ def image_routes(subject):
 
     @router.get("/{image_id}", response_model=ImageReceipt)
     def quality(image_id: UUID, request: Request, response: Response, verified: str = Depends(subject)):
-        return run(response, request.app.state.images.get, verified, image_id)
+        return run(response, image_service(request).get, verified, image_id)
 
     @router.get("", response_model=list[ImageReceipt])
     def uploads(request: Request, response: Response, verified: str = Depends(subject),
                 limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0, le=10000)):
-        return run(response, request.app.state.images.list, verified, limit, offset)
+        return run(response, image_service(request).list, verified, limit, offset)
 
     @router.post("/{image_id}/analyze", response_model=RecordedAnalysis)
     def analyze(image_id: UUID, payload: AnalyzeRequest, request: Request, response: Response,
@@ -71,12 +75,13 @@ def image_routes(subject):
         if not payload.question.strip():
             raise HTTPException(422, "Question must contain text.")
         question = Question(text=payload.question, language=payload.language, image_id=image_id)
-        return run(response, analyze_question, request.app.state.service, request.app.state.handoff,
-                   request.app.state.images, question, verified, payload.crop)
+        handoff = None if public else request.app.state.handoff
+        return run(response, analyze_question, request.app.state.service, handoff,
+                   image_service(request), question, verified, payload.crop)
 
     @router.get("/{image_id}/analyses", response_model=list[RecordedAnalysis])
     def history(image_id: UUID, request: Request, response: Response, verified: str = Depends(subject),
                 limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0, le=10000)):
-        return run(response, request.app.state.images.history, verified, image_id, limit, offset)
+        return run(response, image_service(request).history, verified, image_id, limit, offset)
 
     return router

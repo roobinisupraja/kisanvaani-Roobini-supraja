@@ -30,7 +30,7 @@ class Question(BaseModel):
 
 class Actor(BaseModel):
     subject: str
-    role: Literal["farmer", "field_officer", "expert", "admin"]
+    role: Literal["farmer", "field_officer", "expert", "admin", "guest"]
     district: str | None = None
     language: Language = "en"
 

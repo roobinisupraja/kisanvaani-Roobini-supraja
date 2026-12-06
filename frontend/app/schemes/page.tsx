@@ -1,3 +1,2 @@
-'use client';
-import { ResourcePage } from '../ui/dashboard';
+import { ResourcePage } from '../../components/dashboard';
 export default function Page() { return <ResourcePage kind="schemes" />; }

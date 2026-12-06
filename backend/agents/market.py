@@ -32,7 +32,7 @@ def run(ctx: Context, intent: str) -> AgentResult:
     for crop in crops:
         scope = mandis or [None]
         for mandi in scope:
-            filters = {"mandi": mandi} if mandi else {} if all_markets else {"district": ctx.actor.district}
+            filters = {"mandi": mandi} if mandi else {} if all_markets or ctx.actor.role == "guest" else {"district": ctx.actor.district}
             rows = ctx.query.rows("mandi_prices", FIELDS, commodity=crop, order=("-date", "mandi"), **filters)
             latest = {}
             for row in rows:

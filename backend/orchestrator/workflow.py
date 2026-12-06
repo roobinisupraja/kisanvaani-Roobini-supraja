@@ -33,6 +33,9 @@ def route(state: State, runtime: Runtime[Context]):
             or (target and actor.role == "farmer" and target != actor.subject)
             or (actor.role == "farmer" and named_third_party)):
         intent, domains = "privacy", []
+    elif actor.role == "guest" and (target or intent == "scheme_application"
+                                    or set(domains) - {"market", "weather", "schemes", "crop_health", "inputs"}):
+        intent, domains = "privacy", []
     elif runtime.context.photo is not None and domains != ["inputs"]:
         chemicals = runtime.context.query.rows("chemicals", ("chemical", "aliases"))
         if resolve_chemicals(text, chemicals):

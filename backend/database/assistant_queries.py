@@ -37,6 +37,14 @@ class Database:
             queries = Queries(connection, self.tables.tables)
             yield queries, queries.identify(subject)
 
+    @contextmanager
+    def public_session(self):
+        with self.engine.connect() as connection:
+            connection.exec_driver_sql("SET LOCAL ROLE kisanvaani_assistant")
+            queries = PublicQueries(connection, self.tables.tables)
+            queries._identity(Actor(subject="", role="guest"))
+            yield queries
+
 
 class Queries:
     def __init__(self, connection: Connection, tables):
@@ -93,3 +101,15 @@ class Queries:
         if not self.rows("farmers", ("farmer_id",), farmer_id=target):
             raise ScopeDenied
         return self.rows(table, fields, farmer_id=target, **kwargs), target
+
+
+class PublicQueries(Queries):
+    TABLES = frozenset({"mandi_prices", "schemes", "glossary", "chemicals", "dose_limits"})
+
+    def rows(self, table, fields, **kwargs):
+        if table not in self.TABLES:
+            raise ScopeDenied
+        return super().rows(table, fields, **kwargs)
+
+    def private_rows(self, *args, **kwargs):
+        raise ScopeDenied

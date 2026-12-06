@@ -16,7 +16,7 @@ Copy-Item .env.example .env
 docker compose up --build --wait --wait-timeout 360
 ```
 
-Open the frontend at `http://127.0.0.1:3000` and the API docs at `http://127.0.0.1:8000/docs`. Issue a synthetic farmer token with `docker compose exec backend python -m scripts.issue_demo_token F0001` and paste it into the sign-in page. The login is for demonstration access to the synthetic dataset.
+Open the frontend at `http://127.0.0.1:3000` and the API docs at `http://127.0.0.1:8000/docs`. The farmer dashboard and its public tools open without signing in. Cooperative sign-in is available through Expert support or Profile.
 
 PostgreSQL and Qdrant are on an internal network. A one-shot initialization container applies the migrations, imports the supplied CSVs, creates the restricted application database login and indexes the documents. The API starts after setup succeeds, and the frontend waits for API readiness. Only the setup container receives the database owner password. PostgreSQL, Qdrant and model-cache data use named volumes. The first RAG run downloads public embedding model weights. Set `ASSISTANT_RAG_ENABLED=0` for a text-only offline demo after the images are available. Document-dependent questions will escalate in that mode.
 
@@ -195,13 +195,13 @@ Pass an `image_id` with a text follow-up to `POST /api/assistant`, or as a query
 
 `IMAGE_MAX_UPLOAD_BYTES`, `IMAGE_MAX_PIXELS` and `IMAGE_MIN_SIDE` default to 5 MiB, 16 megapixels and 256 pixels. Deterministic checks cover file type, readability, sharpness, underexposure, overexposure and a simple center-color visibility heuristic. This heuristic can miss plants or affected areas under unusual lighting or backgrounds. `IMAGE_MIN_VISION_CONFIDENCE` defaults to 0.65. Provider confidence describes visual uncertainty and does not establish diagnostic accuracy or approve the answer.
 
-The Next.js `/crop-photo` page supports camera or file selection, preview, upload progress, retake instructions, cited guidance, photo history and ticket confirmation. Use a local demo farmer session token. The token stays in page memory. Set `KISANVAANI_API_ORIGIN` before running or building Next.js to change the same-origin API proxy target. The default is `http://127.0.0.1:8000`.
+The Next.js `/crop-photo` page supports camera or file selection, preview, upload progress, retake instructions, cited guidance, photo history and ticket confirmation. Use a local demo farmer session token. A validated browser session uses a secure, HttpOnly cookie. Set `KISANVAANI_API_ORIGIN` before running or building Next.js to change the same-origin API proxy target. The default is `http://127.0.0.1:8000`.
 
 For local integration tests, set `RUN_IMAGE_TESTS=1` and run `python -m unittest discover -s tests/images -v` with PostgreSQL and the Qdrant index available. The tests mock Gemini and need no API key.
 
 ## Farmer dashboard
 
-Start the FastAPI application with the database, assistant role, handoff and image migrations applied. Keep the backend on port 8000 or set `KISANVAANI_API_ORIGIN` before starting Next.js. Run `npm ci` and `npm run dev` in `frontend/`, then open `http://localhost:3000`. Issue a local demo token with `python -m scripts.issue_demo_token F0001` in a server-configured shell and paste it into the sign-in form. This flow uses the existing short-lived JWT issuer. Self-service registration and password sign-in are outside this milestone.
+Start the FastAPI application with the database, assistant role, handoff and image migrations applied. Keep the backend on port 8000 or set `KISANVAANI_API_ORIGIN` before starting Next.js. Run `npm ci` and `npm run dev` in `frontend/`, then open `http://localhost:3000`. The frontend checks for an existing cooperative browser session at startup. The sign-in form accepts a token already issued by the cooperative. The existing terminal issuer is for local synthetic-data testing.
 
 | Frontend route | Purpose |
 | --- | --- |
@@ -214,7 +214,11 @@ Start the FastAPI application with the database, assistant role, handoff and ima
 
 `GET /api/session` resolves the profile from the verified JWT and the dataset. `GET /api/dashboard` uses the existing assistant agents and scheme table for the caller's profile. It does not create tickets. The overview uses the assignment's fixed clock and supplied sources. Current values may be unavailable for the account's crops or district.
 
-The frontend keeps the JWT, preferred UI language and up to 20 assistant turns in memory. Sign-out, expiration detected through a 401, and a full reload clear the session. The assistant API handles each new question independently. Edit the previous question to carry context forward, or attach a saved photo using the link from its analysis page. Photo and ticket histories stay in PostgreSQL.
+The farmer dashboard opens immediately. A background `GET /api/session` check enables existing cooperative sessions on protected routes. `POST /api/session` exchanges an existing KisanVaani bearer JWT for a host-only, Secure, HttpOnly, SameSite=Lax cookie. Serve the frontend over HTTPS in production. `DELETE /api/session` clears the browser cookie. Browser writes authenticated by cookie require the same-origin `X-KisanVaani-Session: 1` header. Existing API clients can still send an explicit bearer token. Reload maintains a valid browser session. Assistant turns and the selected UI language remain in memory.
+
+Guest tools use `/api/public/dashboard`, `/api/public/assistant`, `/api/public/voice/*`, and `/api/public/images*`. They use a public data allowlist and never create cooperative tickets. Guest images and analysis history are isolated by a Secure, HttpOnly cookie and are available for up to 30 minutes, subject to capacity and process restarts. Guest photo history and anonymous write limits are process-local. Use a single API worker for continuous guest photo history, or configure worker affinity for a multi-worker deployment. Apply shared ingress rate limits when scaling public provider traffic.
+
+The repository does not include a cooperative email provider, callback or production token issuer. To enable browser sign-in from email, configure a trusted cooperative provider and server-side callback on the frontend origin. It must establish a session through `POST /api/session` using a short-lived JWT accepted by the existing verifier (HS256, issuer `kisanvaani`, audience `kisanvaani-assistant`, an existing farmer or staff subject, and valid `iat` and `exp`). The callback must relay the session cookie to the browser on the same HTTPS origin. Provider-specific tokens need a trusted server-side exchange. Keep signing credentials server-side and keep tokens out of URLs. The assistant API handles each new question independently. Edit the previous question to carry context forward, or attach a saved photo using the link from its analysis page. Photo and ticket histories stay in PostgreSQL.
 
 Farmers see their own views and have no ticket assignment controls. Assigned experts can move permitted tickets into review, respond and close answered tickets. District officers can read tickets in their own district. Admins can assign eligible experts by staff ID and close answered tickets. The backend remains authoritative for every read and mutation. Pending Marathi tickets display the roster limitation.
 

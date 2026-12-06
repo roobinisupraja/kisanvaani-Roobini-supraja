@@ -1,5 +1,7 @@
+import type { Language } from './types';
+
 export const languages = { en: 'English', hi: 'हिन्दी', mr: 'मराठी', ta: 'தமிழ்', te: 'తెలుగు' };
-const labels = {
+const labels: Record<string, string[]> = {
   dashboard: ['Overview', 'सारांश', 'आढावा', 'கண்ணோட்டம்', 'అవలోకనం'],
   assistant: ['Assistant', 'सहायक', 'सहाय्यक', 'உதவியாளர்', 'సహాయకుడు'],
   photo: ['Crop photo', 'फसल की तस्वीर', 'पिकाचा फोटो', 'பயிர் படம்', 'పంట ఫోటో'],
@@ -34,13 +36,13 @@ const labels = {
   CLOSED: ['Closed', 'बंद', 'बंद', 'மூடப்பட்டது', 'మూసివేయబడింది'],
 };
 
-export function label(language, key) {
+export function label(language: Language, key: string) {
   const index = Object.keys(languages).indexOf(language);
   const row = labels[key];
   return row ? row[Math.max(0, index)] : key;
 }
 
-export function displayDate(value, language) {
+export function displayDate(value: string | null | undefined, language: Language) {
   if (!value) return '';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
