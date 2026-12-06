@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 TESSERACT_LANGUAGES = {"en": "eng", "hi": "hin", "mr": "mar", "ta": "tam", "te": "tel"}
+OCR_DPI = 300
 
 
 def recognize(png: bytes, language: str) -> str:
@@ -12,9 +13,10 @@ def recognize(png: bytes, language: str) -> str:
     code = TESSERACT_LANGUAGES[language]
     wasm_module = os.getenv("TESSERACT_JS_MODULE")
     if wasm_module:
-        command = ["node", str(Path(__file__).with_name("tesseract_worker.cjs")), code]
+        command = ["node", str(Path(__file__).with_name("tesseract_worker.cjs")), code, str(OCR_DPI)]
     else:
-        command = [os.getenv("TESSERACT_CMD", "tesseract"), "stdin", "stdout", "-l", code, "--psm", "3"]
+        command = [os.getenv("TESSERACT_CMD", "tesseract"), "stdin", "stdout",
+                   "-l", code, "--dpi", str(OCR_DPI), "--psm", "3"]
     try:
         result = subprocess.run(command, input=png, capture_output=True, timeout=120, check=True)
     except FileNotFoundError as exc:

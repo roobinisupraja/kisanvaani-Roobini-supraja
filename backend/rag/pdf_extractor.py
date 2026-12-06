@@ -1,10 +1,23 @@
 """Extract page text and heading boundaries from PDFs."""
 
+from io import BytesIO
 from pathlib import Path
 
 import pymupdf
+from PIL import Image, ImageFilter
 
-from backend.rag.ocr import recognize
+from backend.rag.ocr import OCR_DPI, recognize
+
+
+def _ocr_image(page: pymupdf.Page) -> bytes:
+    raster = page.get_pixmap(dpi=OCR_DPI, colorspace=pymupdf.csGRAY)
+    image = Image.frombytes("L", (raster.width, raster.height), raster.samples)
+    # Suppress isolated scan speckles before Tesseract segments lines and words.
+    # Keep grayscale so the engine can adapt its own threshold to the page.
+    image = image.filter(ImageFilter.MedianFilter(5))
+    buffer = BytesIO()
+    image.save(buffer, format="PNG", dpi=(OCR_DPI, OCR_DPI))
+    return buffer.getvalue()
 
 
 def extract_pdf(path: Path, title: str, language: str, scanned: bool):
@@ -15,8 +28,7 @@ def extract_pdf(path: Path, title: str, language: str, scanned: bool):
             number = page.number + 1
             content = page.get_text(sort=True).strip()
             if scanned or not content or content.count("\ufffd") > 5:
-                image = page.get_pixmap(dpi=300, colorspace=pymupdf.csGRAY)
-                text = recognize(image.tobytes("png"), language).strip()
+                text = recognize(_ocr_image(page), language).strip()
                 if not text:
                     raise ValueError(f"{path.name} page {number}: OCR returned no text")
                 yield section, number, text, "tesseract"

@@ -75,6 +75,23 @@ class KnowledgeIntegrationTests(unittest.TestCase):
         self.assertIn("2025/DRIP/07", body)
         self.assertIn("cooperative office", body.lower())
 
+    def test_denoised_scan_preserves_process_text_and_citation(self):
+        document = self.docs["KB-SCH-DRIP-2025"]
+        sections = self.sections(document.doc_id)
+        paragraph = (
+            "Apply through the cooperative office. The field officer inspects the field. "
+            "Subsidy is paid to the bank account after the system is installed and checked."
+        )
+        self.assertIn(paragraph, " ".join(" ".join(section.text.split()) for section in sections))
+        matches = [point.payload for point in self.store.payloads()
+                   if point.payload["doc_id"] == document.doc_id
+                   and "Apply through the cooperative office." in " ".join(point.payload["text"].split())]
+        self.assertTrue(matches, "The recovered sentence must be indexed with its citation")
+        for payload in matches:
+            self.assertEqual((payload["path"], payload["page"], payload["method"]),
+                             (document.path, 1, "tesseract"))
+            self.assertEqual(payload["section"], document.title)
+
     def test_docx_and_markdown(self):
         docx = self.sections("KB-FIN-INS-EN")
         self.assertTrue(any("Report a loss" in section.title for section in docx))
