@@ -1,5 +1,24 @@
 # Evaluation
 
+## Final submission audit
+
+The final audit covered commit `8129b850321843f0c8e352b21ca5b151c66244cf`. Earlier runs below remain as milestone records.
+
+| Check | Audit result |
+| --- | --- |
+| Backend regression | 76 passed across assistant and sessions, handoff and safety, voice, images, RAG and OCR, and PostgreSQL and RLS. |
+| Frontend | 18 Playwright tests passed against the production frontend with fixture APIs. TypeScript and the Next.js production build passed. |
+| PostgreSQL | Imported 983 rows across 17 tables. A repeat import found 983 duplicates with zero inserts and zero rejects. Foreign-key and role-scoped RLS tests passed. A native restart preserved farmer records and the answered demo ticket. |
+| Qdrant | Indexed 66 passages from 12 documents. Repeat ingestion retained all 66, and a native process restart reopened all 66. |
+| Evaluation requests | 54/54 returned HTTP 200, 54/54 used the requested locale, and 34/34 fixture voice responses were marked audio ready. |
+| Rubric | The 47/54 baseline was preserved. Q031–Q036 and Q042 remain rubric misses. |
+
+All 54 answer texts and outcomes matched the saved 47/54 run. Q031 and Q032 cited different sections of the same crop guide and remained rubric misses. HTTP status, response locale and fixture playback measure request execution. The rubric additionally measures the expected facts, source evidence and media requirements.
+
+The live Hindi Sarvam round trip used a synthesized public market question. The application returned HTTP 200, a Hindi answer, one citation and audio marked ready. Playwright tested a synthetic browser microphone and HTML audio playback. The final audit did not repeat physical microphone capture. Image regression tests used fixture vision observations, and the 54-question rerun disabled live vision. The earlier live Gemini probe is recorded below.
+
+Hosted CI built and started the full Compose stack, verified API readiness and frontend HTTP, and reran initialization. Docker volume persistence across a stack restart could not be tested because the Docker CLI was unavailable on the Windows machine. The standalone Compose executable validated configuration, but the local Docker engine was unavailable. The native PostgreSQL and Qdrant restart tests used their own local storage. [GitHub Actions run](https://github.com/roobinisupraja/kisanvaani-Roobini-supraja/actions/runs/47642370307)
+
 The evaluation clock is `2026-12-01T21:30:00+05:30`.
 
 Milestone 10 reran all 54 supplied cases and scored **45 passes and 9 failures**, up from the Milestone 9 baseline of **24 passes and 30 failures**. See the [remediation results](EVALUATION_REMEDIATION.md) for the final per-case status and remaining gaps. The Milestone 9 baseline is preserved below.

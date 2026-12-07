@@ -1,5 +1,11 @@
 # Evaluation remediation
 
+## Final submission comparison
+
+The final audit reran all 54 cases on `8129b850321843f0c8e352b21ca5b151c66244cf`. All 54 returned HTTP 200 and the requested locale. All 34 fixture voice responses were marked audio ready. The answer texts and outcomes matched the saved **47/54 (87.0%)** rubric run. Q031 and Q032 cited different sections of the same guide and remained rubric misses.
+
+The seven misses are Q031–Q036 and Q042. Q031–Q035 require crop or chemical details that were missing or withheld. Q036 requires a rust photo absent from the pack. Q042 asks for a numeric dose that the safety gate withheld. These outcomes stay in the rubric count. The milestone results below preserve the earlier runs. [Final audit](EVALUATION.md#final-submission-audit)
+
 The fixed clock remains `2026-12-01T21:30:00+05:30`. The evaluation CSV and its expected outcomes were preserved. All 54 requests ran through FastAPI against the synthetic PostgreSQL dataset and the local Qdrant index. Voice cases used the WAV route with supplied question transcripts and fixture playback. The photo cases used the supplied JPEGs, with live vision disabled for this rerun.
 
 ## Findings and results

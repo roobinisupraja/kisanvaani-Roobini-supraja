@@ -12,4 +12,5 @@ __pycache__/
 *.tfvars.json
 *.tfplan
 crash.log
+/frontend/debug.log
 *.dump

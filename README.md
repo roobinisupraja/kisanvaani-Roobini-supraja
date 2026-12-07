@@ -2,7 +2,9 @@
 
 Multilingual voice assistant for farmers. The supplied KrishiSathi data is fictional. Dataset and evaluation calculations use `2026-12-01T21:30:00+05:30`.
 
-For the hackathon walkthrough, use the [demo checklist](DEMO_CHECKLIST.md), [demo script](DEMO_SCRIPT.md) and [synthetic account guide](DEMO_DATA.md). The [final evaluation](EVALUATION.md#milestone-9-final-evaluation) records all 54 cases and separates fixture coverage from live provider results.
+For the hackathon walkthrough, use the [demo checklist](DEMO_CHECKLIST.md), [demo script](DEMO_SCRIPT.md) and [synthetic account guide](DEMO_DATA.md). Start with the guest dashboard, then open Support or Profile to demonstrate cooperative sign-in with a short-lived synthetic account token.
+
+The final audit passed 76 backend tests, 18 Playwright tests, TypeScript checks and the Next.js production build. All 54 evaluation requests returned HTTP 200 in the requested locale, and all 34 fixture voice responses were marked audio ready. The rubric baseline remained **47/54**, with Q031–Q036 and Q042 still open. The audit also verified live Hindi Sarvam STT/TTS with synthesized speech and hosted Compose startup. Docker volume persistence across a restart remains open. [Final audit results](EVALUATION.md#final-submission-audit)
 
 With the backend dependencies installed and the synthetic PostgreSQL and Qdrant data initialized, run `python -m scripts.evaluate_application .venv/evaluation-local.json` from the repository root with the same server environment variables. Create the ignored output directory if needed. The runner uses synthetic audio and mocked voice responses. The clear leaf uses your configured vision provider. Set `IMAGE_VISION_PROVIDER=disabled` for a local run without a paid vision request. The report contains synthetic private responses and should stay off Git.
 
@@ -27,6 +29,7 @@ docker compose ps
 docker compose logs --tail 80 init backend frontend
 curl.exe -fsS http://127.0.0.1:8000/healthz
 curl.exe -fsS http://127.0.0.1:8000/readyz
+curl.exe -fsS http://127.0.0.1:8000/api/status
 docker compose exec postgres pg_isready -U kisanvaani_owner -d kisanvaani
 docker compose run --rm init
 docker compose down

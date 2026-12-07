@@ -18,6 +18,8 @@ The live PostgreSQL audit matched each table's row count to its source CSV. The 
 
 ## Knowledge extraction
 
+The final audit imported 983 rows across 17 tables, with zero rejects. A repeat import found 983 exact duplicates and inserted zero rows. The PostgreSQL integration test passed foreign-key and role-scoped RLS checks. Qdrant indexed 66 passages from 12 documents, retained all 66 on repeat ingestion, and reopened with all 66 after a native process restart. These persistence checks used native services.
+
 - The 2026 drip circular's rate table is read from its cited section and checked independently before numeric fields enter the response. An upper estimate combines those rates with the requested acreage and the farmer's scoped holding record. It does not establish an entitlement. Archived OCR remains available through the RAG audit path.
 - Ledger descriptions can contain the only recorded payment-status wording. Scoped ledger answers retain that wording without treating a blank reference as a payment status. An order-linked debit still requires the exact order reference.
 
@@ -33,3 +35,5 @@ The supplied staff records contain expert domains and supported languages. They 
 ## Photo fixtures
 
 The clear synthetic leaf passed the deterministic quality gate. The blurry and dark fixtures were flagged for retake. Generated white, gray and small PNGs exercised overexposure, visibility and resolution checks. These fixtures test the upload and quality boundaries. They provide no evidence of real-world crop or disease recognition accuracy.
+
+Q036 requires a rust photo, which is absent from the supplied pack. The final evaluation used the synthetic leaf with vision disabled, and the app escalated the case.
