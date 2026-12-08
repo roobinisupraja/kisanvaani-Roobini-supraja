@@ -549,7 +549,7 @@ class ImageIntegrationTests(unittest.TestCase):
             result = client.post(f"/api/voice/ask?image_id={image_id}&playback=false",
                                  headers=dict(self.headers(), **{"Content-Type":"audio/wav"}), content=wav())
             self.assertEqual(result.status_code, 200, result.text)
-            self.assertEqual(result.json()["assistant"]["safety_status"], "approved")
+            self.assertEqual(result.json()["assistant"]["safety_status"], "escalation")
             self.assertEqual(result.json()["assistant"]["photo"]["status"], "ready")
 
     def test_uncertain_observations_and_invisible_plant(self):

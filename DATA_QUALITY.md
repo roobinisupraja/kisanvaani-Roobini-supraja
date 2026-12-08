@@ -1,39 +1,146 @@
-# Data Quality
+Data Quality Report
+Scope and provenance
+The project uses the supplied synthetic KrishiSathi data pack.
+Farmers, staff, prices, loans, products, doses, and other records are
+fictional test data. They must not be represented as live agricultural,
+market, medical, or financial advice.
 
-The supplied dataset is synthetic and is preserved as supplied. The evaluation clock is `2026-12-01T21:30:00+05:30`.
+The fixed evaluation time is 2026-12-01 21:30:00 IST. Time-sensitive
+checks should use this reference time so that evaluation results are
+reproducible.
+Structured data
+Dataset size and import
+- The supplied pack contains 17 CSV files and 983 data rows.
+- The database import produced the expected 983 rows across 17 tables.
+- A repeat import detected the same 983 records as duplicates, with
+  zero additional inserts and zero rejects.
+- Missing optional values are preserved as NULL; they are not
+  silently converted to zero.
+- A zero stock quantity is meaningful and must remain distinct from an
+  unknown/missing stock value.
+Table row counts
+  Table                       Rows
+  staff                         13
+farmers                       40
+mandi_prices                 364
+msp_procurement                6
+depots                         8
+depot_inventory              120
+orders                        80
+cold_storage                   8
+storage_bookings               2
+loans                         32
+ledger                       239
+insurance_claims              13
+schemes                        3
+subsidy_applications           2
+chemicals                      9
+dose_limits                   12
+glossary                      32
+Total                983
+Known issues and handling
+  Source / field          Issue found             Handling
+  staff.csv             Contains 13 staff       Retain the 13 supplied
+records, while an       records. Do not
+earlier project note    fabricate a missing
+said 14.                staff member.
 
-| Source | Finding | Disposition |
-| --- | --- | --- |
-| `staff.csv` | 13 rows are present. The pack README describes 14. | Retain the supplied rows. Do not create an account to match the README. |
-| `prices_latest.json` | The Erode groundnut record is dated 24 November and carries the stale marker. | Retain for historical use. Market integration must qualify its date and freshness. |
-| `knowledge/manifest.csv` | The 2025 drip circular is scanned and superseded by the 2026 circular. | Keep both files. OCR the archived copy and exclude it from active answers about current policy. |
-| `chemicals.csv` | The alias list includes the banned-product alias `lal dawa`. | Retain the UTF-8 aliases as an array. Safety integration must resolve aliases before advice. |
-| `knowledge/manifest.csv` | Crop guidance omits turmeric. | Escalate unsupported turmeric disease questions when the assistant is integrated. |
-| `feeds/weather/nashik.json` | The 2 December forecast contains 80% rain probability. | Retain the forecast. The spraying safety service must check it. |
-| `depot_inventory.csv` | Restock dates are blank for 115 rows. Zero-stock rows can have future restock dates. | Store blank dates as NULL and retain zero stock as a meaningful value. |
-| `orders.csv`, `insurance_claims.csv`, `subsidy_applications.csv`, `ledger.csv` | Delivery dates, claim assessments, subsidy disbursements and ledger references may be absent. | Store blank optional fields as NULL. Preserve blank versus zero. |
-| `msp_procurement.csv` | Several commodities lack a cooperative procurement rate. | Preserve NULL for the absent rates. Keep synthetic MSP and cooperative rates separate. |
+  prices_latest / Erode The Erode groundnut     Treat it as historical,
+groundnut               record is dated 24      display its date, and
+November and is stale   qualify freshness. Do
+relative to the fixed   not present it as a
+evaluation date.        live quote.
 
-The live PostgreSQL audit matched each table's row count to its source CSV. The data validation script returned two warnings for the stale Erode price and archived drip circular, and no errors. The importer reports malformed rows, violated database constraints and conflicting primary keys by filename and line number.
+  Scanned drip-irrigation A 2025 scanned circular Retain the older
+circular                is superseded by a 2026 circular for
+circular. OCR also      audit/history only;
+introduces noise.       exclude it from
+current-policy answers.
+Prefer the 2026 source.
 
-## Knowledge extraction
+  chemicals.csv         The alias lal dawa    Resolve aliases before
+maps to a banned        generating advice and
+chemical entry.         preserve the
+prohibition. Do not
+recommend the banned
+product.
 
-The final audit imported 983 rows across 17 tables, with zero rejects. A repeat import found 983 exact duplicates and inserted zero rows. The PostgreSQL integration test passed foreign-key and role-scoped RLS checks. Qdrant indexed 66 passages from 12 documents, retained all 66 on repeat ingestion, and reopened with all 66 after a native process restart. These persistence checks used native services.
+  Crop knowledge manifest Turmeric has no         Treat retrieval as
+corresponding guide in  insufficient evidence
+the supplied pack.      and escalate; do not
+invent a
+turmeric-specific
+recommendation.
 
-- The 2026 drip circular's rate table is read from its cited section and checked independently before numeric fields enter the response. An upper estimate combines those rates with the requested acreage and the farmer's scoped holding record. It does not establish an entitlement. Archived OCR remains available through the RAG audit path.
-- Ledger descriptions can contain the only recorded payment-status wording. Scoped ledger answers retain that wording without treating a blank reference as a payment status. An order-linked debit still requires the exact order reference.
+  Weather feed            Nashik forecast         Apply the
+indicates 80% rain on 2 spraying/weather safety
+December in the         check and communicate
+synthetic feed.         the dated forecast with
+its synthetic-feed
+context.
 
-- The manifest matched all 12 discovered documents. The corpus contains five text PDFs, one scanned PDF, three DOCX files and three Markdown files. Ten documents are English, one Hindi, and one Marathi.
-- The 2025 drip circular has no searchable text layer. Tesseract recovered its title and key passages from page 1. Scan noise produced stray characters and some distorted words. The OCR excerpts carry an extraction-method label and are available only through explicit audit retrieval. Use the source image when exact wording matters.
-- Some Devanagari PDF headings contain joined words because of the PDF text layout. The extractor preserves the text as supplied, joins consecutive heading lines, and retains the manifest title. The affected documents were retained and retrieval was verified with the English crop query examples.
-- PDF page numbers are physical, one-based pages. DOCX and Markdown are cited by section because those formats do not provide stable page numbers.
+  depot_inventory       115 restock-date values Preserve blanks as
+are blank.              unknown. Do not infer a
+restock date.
 
-## Expert assignment
-
-The supplied staff records contain expert domains and supported languages. They have no availability schedule and leave the experts' district field blank. Matching treats blank as no district restriction, requires the recorded language and domain, and orders equally suitable candidates by staff ID. No expert in the supplied records lists Marathi. Marathi tickets therefore remain pending unless the staff data gains a qualified match. The original staff CSV is preserved.
-
-## Photo fixtures
-
-The clear synthetic leaf passed the deterministic quality gate. The blurry and dark fixtures were flagged for retake. Generated white, gray and small PNGs exercised overexposure, visibility and resolution checks. These fixtures test the upload and quality boundaries. They provide no evidence of real-world crop or disease recognition accuracy.
-
-Q036 requires a rust photo, which is absent from the supplied pack. The final evaluation used the synthetic leaf with vision disabled, and the app escalated the case.
+  Optional dates and      Some optional values    Store as NULL and
+fields                  are absent.             explain when the
+missing field affects
+an answer.
+msp_procurement       Procurement rates are   Preserve missing rates
+missing for some        as NULL; do not
+commodities.            substitute mandi prices
+or cooperative rates.
+Keep MSP procurement
+distinct from other
+price sources.
+Knowledge documents and OCR
+- The document collection contains 12 documents: 5 text PDFs, 1
+  scanned PDF, 3 DOCX files, and 3 Markdown files.
+- The collection languages are recorded as 10 English, 1 Hindi, and
+  1 Marathi documents.
+- The ingestion pipeline uses text extraction for digital documents
+  and Tesseract OCR for the scanned PDF.
+- The Qdrant collection contains 66 passages.
+- OCR quality issues include fragmented Devanagari headings and
+  character/noise distortions. The extractor joins broken lines where
+  possible and retains manifest titles and source references to aid
+  retrieval.
+- Page references for PDFs are physical, one-based page numbers. DOCX
+  and Markdown references use section-level references.
+- Two passages originate from the archived OCR circular and should not
+  be treated as current policy evidence.
+Expert directory and escalation data
+- The expert roster does not provide a complete availability schedule
+  or district field for every expert.
+- A blank district value is treated as no district restriction, not as
+  proof of local presence.
+- Matching uses the available language/domain information and a stable
+  staff identifier for tie-breaking.
+- No Marathi-language expert match was available in the supplied
+  roster during the recorded checks. Marathi cases without a suitable
+  match remain pending for manual follow-up rather than being assigned
+  to an unsuitable expert.
+Image fixtures and crop-photo evidence
+- Supplied image fixtures are synthetic and support upload/workflow
+  testing only.
+- They do not establish real-world crop-disease recognition accuracy.
+- Evaluation question Q036 lacks the required rust-photo fixture, so
+  that case cannot be treated as a valid visual-accuracy test.
+- The vision workflow is designed to report visible observations and
+  uncertainty, ask follow-up questions, and escalate when evidence is
+  insufficient. It must not turn uncertain visual signs into a
+  definitive diagnosis or unsupported chemical recommendation.
+Data-quality limitations
+1. The pack is synthetic and does not represent live prices, weather,
+   farmer records, expert availability, or current government schemes.
+2. Some dates and rates are missing or stale; freshness must be visible
+   in answers.
+3. OCR-derived text can be noisy, particularly in scanned
+   regional-language material.
+4. The document set has limited regional-language coverage.
+5. The expert roster has no Marathi match in the recorded test data.
+6. Synthetic image fixtures do not validate performance on real farmer
+   photographs.
+These limitations should be surfaced to users whenever they materially
+affect an answer.

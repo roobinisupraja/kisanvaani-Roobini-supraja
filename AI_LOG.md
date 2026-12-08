@@ -1,18 +1,144 @@
-# AI Usage Log
-
-- 5 December 2026. Codex grouped the 30 baseline failures, added version-checked policy citations and subsidy figures, and reran the supplied cases. The initial history selection gave only a single baseline day for sell/store questions. It now cites available dated records from the baseline week. Chemical blocks retained their no-dose policy, and fixture media and live-provider limits remained explicit in the score.
-
-- Initial review and scaffold. Codex inspected the assignment, created the directory scaffold, and verified the Next.js production build.
-- 4 December 2026. Codex inspected the dataset and generated the PostgreSQL schema, repeatable importer, audit script, checklist, and database CI test. The staff count was corrected to 13 based on the actual CSV. PowerShell verified 983 rows against the schema's required fields, scalar types, primary keys and foreign keys. SHA-256 checks matched all 44 extracted files with the source ZIP. Python and PostgreSQL execution remain pending on this host.
-- 4 December 2026. Codex configured the local environment connection and ran the PostgreSQL schema, validation and imports. A fresh-schema test caught incorrect insert counts with the installed database driver. Codex switched insert detection to PostgreSQL's RETURNING result and reran the integration test, including foreign-key and private-row checks. Live counts matched all 17 CSVs.
-- 4 December 2026. Codex built document extraction, Tesseract OCR, local E5 embeddings and versioned Qdrant retrieval. The first retrieval check exposed joined Devanagari heading fragments and the value of domain and crop filters. The extractor now combines consecutive headings and preserves manifest titles. The first complete test run hit a Qdrant cleanup error in the OneDrive workspace. The suite passed with a dedicated server using a shorter storage path. Live ingestion verified 12 documents and 66 passages, including the scanned circular.
-- 4 December 2026. Codex implemented the specialist agents, LangGraph flow, safety gate and JWT-protected API. Initial integration checks exposed gaps in Tamil and Marathi insurance terms, alias-only chemical routing and a dose expression with intervening product words. Codex corrected the routes and dose parser, linked ledger entries to the exact order reference, and verified 21 assistant checks, existing database and RAG suites, and a live HTTP smoke test.
-- 4 December 2026. Codex extended independent evidence checks and implemented the PostgreSQL handoff migration, ticket APIs, audit trail and CI coverage. Staff data confirmed that Marathi had no expert language match, so those tickets remain pending. Validation used live PostgreSQL ticket transitions and the supplied records, including direct RLS assertions. The Next.js starter remains the integration point for later signed-in dashboards.
-- 4 December 2026. Codex read Sarvam's REST references and implemented authenticated WAV recognition and safe playback with configurable adapters. The STT contract reports language probability, so the adapter leaves independent transcription confidence unset. Synthetic WAVs and mocked provider responses exercised five languages, mixed speech, error fallback and live ticket creation. All 53 local tests, the frontend build and both Uvicorn smoke configurations passed. No live Sarvam calls were made.
-- 4 December 2026. Codex added Pillow-based image validation, owner-scoped PostgreSQL storage, a Gemini adapter constrained to visible observations, and the crop photo page. The supplied samples distinguished clear, blurry and dark images at the quality gate. The voice and text follow-up paths reuse the assistant safety workflow. Mocked vision, live PostgreSQL/Qdrant and the Uvicorn/Next.js smoke test passed. No live Gemini calls were made.
-- 4 December 2026. Codex completed dashboard verification. Playwright exposed that Next.js could retain the farmer name in its route announcer after sign-out. The dashboard now uses a generic heading and displays the name separately. A browser check verifies the name disappears on logout. Live local Chrome checks used the signed backend and verified cross-farmer image and ticket denial.
-- 4 December 2026. Codex added the Dockerfiles, Compose initialization and readiness probes, CI test and security jobs, and the AWS reference configuration. The bootstrap uses separate migration and runtime database credentials. Local validation exercised the Compose definitions, Terraform, the standalone frontend, and the native backend. Docker image builds and Compose startup could not run because the local Docker daemon was unavailable.
-- 4 December 2026. Codex ran the 54 supplied requests through the application, reviewed rubric mismatches, and added demo instructions. The first speech probe passed through a lossy console encoding. A repeat used escaped Unicode inputs and measured successful real Sarvam round trips. The evaluation exposed misleading expected-delivery phrasing for a delivered order and an unnecessary election-question ticket. The follow-up changes surface actual delivery, restock and installment facts and decline clearly off-topic election questions. The evaluation retains failures where evidence or required facts are missing.
-- 5 December 2026. Codex added an admin-only OCR path for the April 2025 drip circular and validated forecast context for the Indore soybean spray review. The fixed-clock rerun scored 47/54, with Q030 and Q040 recovered and all 45 previous passes preserved. The four focused tests, all 71 backend tests, all 10 Playwright cases and the production build passed. Read-only database checks confirmed 983 source rows and 35 RLS assertions. The import regression used a disposable UTF-8 database.
-- 7 December 2026. Codex audited the TypeScript assistant redesign, Hindi voice workflow, OCR update and Pillow dependency changes at commit `8129b850321843f0c8e352b21ca5b151c66244cf`. The audit passed 76 backend tests and 18 Playwright tests, TypeScript and the production build. The 54-question rerun preserved the 47/54 rubric baseline. Live Sarvam returned a cited Hindi answer with playable audio from synthesized speech. Hosted CI verified Compose startup and readiness. Docker volume persistence and a repeat physical microphone test remain open. [Final audit](EVALUATION.md#final-submission-audit)
-- 7 December 2026. Codex removed the generated Chromium runtime log, added an ignore rule for that exact path, and updated the demo to start sign-in from Support or Profile.
+AI Usage Log
+This log records AI-assisted work, the tasks delegated to AI tools,
+observed errors, and the human corrections or verification performed.
+Entries are chronological; early blockers are retained as historical
+notes rather than presented as current status.
+4 December 2026 --- Data inspection and database foundation
+- Used AI assistance to inspect the supplied data pack, draft the
+  PostgreSQL schema and CSV ingestion/validation scripts, and identify
+  data-quality issues.
+- The initial staff count was described inconsistently in project
+  notes. Inspection of the supplied staff.csv confirmed 13
+  records, and the supplied data was retained rather than inventing
+  a fourteenth staff member.
+- A PowerShell validation pass reported 983 CSV rows across 17
+  files and produced file-hash evidence.
+- Early notes recorded that Python/PostgreSQL execution was still
+  pending on that host. This was a temporary milestone status; later
+  entries document successful PostgreSQL schema creation, import, and
+  validation.
+4 December 2026 --- PostgreSQL import and validation
+- Used AI assistance to refine the schema and import scripts,
+  including a correction to use RETURNING where generated database
+  identifiers were needed.
+- Created the 17-table schema and imported the supplied dataset.
+- Verified the expected 983 rows across the tables. A repeat
+  import was idempotent: the existing 983 rows were detected as
+  duplicates, with no additional inserts or rejects.
+- Preserved meaningful NULL values rather than converting missing
+  information to zero.
+4 December 2026 --- Document ingestion, OCR, embeddings, and Qdrant
+- Used AI assistance to build the document extraction and retrieval
+  pipeline.
+- The pipeline handled text PDFs, DOCX, Markdown, and a scanned PDF
+  using Tesseract OCR; generated multilingual E5-small embeddings (384
+  dimensions); and indexed the extracted passages in Qdrant.
+- The indexed knowledge set contained 12 documents and 66
+  passages.
+- OCR review identified fragmented Devanagari headings and noisy text
+  in the scanned circular. The affected material was retained with
+  quality caveats and treated as archived/audit material where
+  appropriate, not as current policy.
+- Corrected test cleanup and extraction-path issues discovered during
+  implementation.
+4 December 2026 --- Agents, orchestration, authentication, and assistant routing
+- Used AI assistance to implement specialist-agent routing and the
+  LangGraph orchestration flow, including crop health, inputs,
+  weather, market, supply chain, finance, schemes, and safety-related
+  handling.
+- Added JWT-based API authentication and role-aware access checks.
+- Initial tests exposed routing gaps involving Tamil/Marathi insurance
+  queries, chemical aliases, dose expressions, and order references.
+  These were corrected through targeted changes and tests.
+- Retained the policy that the assistant must not invent chemical
+  doses or provide unsupported spraying instructions.
+4 December 2026 --- Human handoff, audit trail, and access controls
+- Used AI assistance to implement expert handoff, ticket APIs, audit
+  events, and PostgreSQL row-level security checks.
+- Testing showed that the available expert roster did not contain a
+  Marathi-language match. The system was kept honest: unmatched
+  tickets remain pending rather than being assigned to an unsuitable
+  expert.
+- Verified role isolation and ownership boundaries in the available
+  test environment.
+4 December 2026 --- Voice pipeline
+- Used AI assistance to integrate the Sarvam speech API path and
+  browser audio capture/playback.
+- Early milestone tests used mocked or synthetic audio; they did not
+  establish real-world microphone accuracy.
+- Later work added chunking for longer audio, playback handling, and
+  clearer UI error reporting. A later live Hindi round-trip is
+  recorded under 7 December.
+4 December 2026 --- Crop-photo workflow
+- Used AI assistance to build the image-upload and Gemini vision
+  adapter.
+- Constrained the vision response to visible observations and
+  uncertainty rather than presenting a definitive disease diagnosis.
+- Early tests used mocked Gemini HTTP responses. A separate live
+  adapter probe was performed later; it does not establish broad field
+  accuracy.
+- Preserved expert escalation when the evidence is insufficient.
+4 December 2026 --- Dashboard and browser workflow
+- Used AI assistance to develop the Next.js dashboard and browser
+  workflows.
+- A logout/route-announcer issue was found and corrected.
+- Browser checks covered role-specific views and cross-farmer access
+  attempts using test fixtures.
+4 December 2026 --- Deployment and infrastructure
+- Used AI assistance to draft Dockerfiles, Docker Compose
+  configuration, readiness checks, CI workflow configuration, and
+  AWS/Terraform scaffolding.
+- Local Windows Docker Engine access was unavailable during the local
+  checks, so local Docker volume persistence was not claimed as
+  verified.
+- Terraform formatting and validation were checked; no cloud
+  infrastructure was applied.
+5 December 2026 --- Evaluation and response corrections
+- Used AI assistance to run and interpret the fixed evaluation set.
+- Early evaluation surfaced 30 baseline failures, including policy
+  citation gaps and subsidy-figure handling. The response logic and
+  evidence handling were refined.
+- A fixed evaluation timestamp was used to keep time-sensitive answers
+  reproducible.
+- Console encoding issues affected the display of non-Latin text;
+  output handling was corrected to preserve Unicode.
+- Incorrect delivery phrasing and an unrelated election question were
+  identified and corrected.
+- The system continued to withhold chemical advice when the available
+  evidence did not support a safe answer.
+5 December 2026 --- OCR, weather safety, and milestone evaluation
+- Further OCR and weather/spraying-safety checks were added.
+- A later milestone evaluation reached 47/54. The earlier
+  milestone result of 45/54 is retained in EVALUATION.md as
+  historical progress.
+- At that milestone, the recorded test scope included 71 backend tests
+  and 10 Playwright checks, along with TypeScript and production-build
+  checks.
+7 December 2026 --- Final submission audit
+- Final audit commit recorded in the evaluation material:
+  8129b850321843f0c8e352b21ca5b151c66244cf.
+- The audit reported 76 backend tests passed and 18 Playwright tests
+  passed; TypeScript and the Next.js production build also passed.
+- The audit reported a 47/54 evaluation result.
+- A live Sarvam Hindi speech round-trip returned a Hindi answer with
+  citation and generated audio. This is a single live probe, not proof
+  of accuracy across all languages, accents, or noisy field
+  conditions.
+- Hosted CI built and started the Compose stack and checked readiness.
+  Local Windows Docker volume persistence remained unverified.
+- Physical microphone and camera testing remained open.
+- A Chromium runtime log ignore rule was added, and the demo sign-in
+  path was made accessible from the Support/Profile area.
+8 December 2026 --- Documentation and final verification notes
+- Updated the root README to document the architecture, supported
+  workflows, Windows setup, environment variables, separate service
+  startup, and the native backend port 8010.
+- The README update reported 41 backend tests passed and 53 opt-in
+  tests skipped in that specific run, with /healthz and /readyz
+  returning HTTP 200 on port 8010.
+- This README verification run has a different test selection from the
+  7 December final audit. The counts are intentionally not merged into
+  a single total; see EVALUATION.md for scope and chronology.
+- Physical microphone/camera behavior, provider quotas/availability
+  beyond the recorded probes, and local Docker volume persistence
+  remain limitations to disclose.
