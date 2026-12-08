@@ -4,6 +4,7 @@ from decimal import Decimal
 import re
 
 from backend.orchestrator.state import Answer, Escalation, Evidence, State
+from backend.orchestrator.photo_locale import localize_photo
 from backend.safety.policy_engine import decide, referral_sources
 
 MESSAGES = {
@@ -107,6 +108,16 @@ MESSAGES = {
 
 CITABLE = {"restricted_chemical", "excess_dose", "harvest_interval", "season_limit", "dose_units", "spray_review"}
 LANG_INDEX = {"en": 0, "hi": 1, "hi-en": 1, "mr": 2, "te": 3, "ta": 4}
+
+COTTON_BOLL_REVIEW_HI = (
+    "अभी यह तय नहीं है कि पत्तियों का पीलापन और हरे टिंडों के छेद एक ही वजह से हैं। "
+    "कपास की काल्पनिक प्रशिक्षण पुस्तिका में छोटे छेद गुलाबी सुंडी की एक निशानी हैं, लेकिन सिर्फ छेद देखकर उसकी पुष्टि नहीं होती। "
+    "पीलापन पत्ती के कीट, पानी या पोषण से जुड़ी अलग समस्या भी हो सकती है। उपलब्ध सामग्री से इनमें से किसी वजह की पुष्टि नहीं होती।\n\n"
+    "क्या देखें — पत्तियों के नीचे छोटे सफेद कीड़े या चिपचिपी परत देखें। जाँचें कि क्या कुछ फूल गुलाब की कली की तरह मुड़े हैं "
+    "और पहले से खुले खराब टिंडों में कोई सुंडी दिखती है। पास के पौधों को भी देखें और नोट करें कि नुकसान कुछ पौधों तक है या फैल रहा है।\n\n"
+    "अभी क्या करें — पत्ती के दोनों तरफ और छेद वाले टिंडों की साफ़ तस्वीरें लें। अभी केवल इन निशानियों के आधार पर छिड़काव न करें। "
+    "तस्वीरें और अपने नोट स्थानीय कृषि अधिकारी को दिखाएँ, खासकर अगर नुकसान फैल रहा है।"
+)
 FACT_LABELS = {
     "small_rate_pct": ("Small and marginal farms", "छोटे और सीमांत किसान", "लहान आणि सीमांत शेतकरी",
                        "చిన్న, సన్నకారు రైతులు", "சிறு மற்றும் குறு விவசாயிகள்"),
@@ -184,6 +195,11 @@ def build_response(state: State) -> Answer:
         handoff, status = [], "approved"
     outcome = {"rejected": "reject", "escalation": "escalate", "clarification": "clarify"}.get(status)
     message = MESSAGES.get(display, MESSAGES["facts"])[LANG_INDEX[language]]
+    if not rejected and language in {"hi", "hi-en"} and any(
+        item.domain == "crop_health" and item.message == "cotton_boll_damage_review" for item in escalated
+    ):
+        message = COTTON_BOLL_REVIEW_HI
+    photo_advisory = next((item.photo_advisory for item in escalated if item.photo_advisory), None)
     if status == "escalation" and any(hit.source.path.startswith("feeds/weather/") for hit in evidence):
         message = " ".join((MESSAGES["spray_review"][LANG_INDEX[language]],
                             fact_summary(evidence, language), MESSAGES["daily_spray_forecast"][LANG_INDEX[language]]))
@@ -209,6 +225,7 @@ def build_response(state: State) -> Answer:
         language=language, domains=state["domains"], evidence=evidence,
         confidence=min((hit.score for hit in evidence), default=0) if status == "approved" else 0,
         safety_status=status, safety_decisions=[decide(item) for item in results],
+        photo_advisory=localize_photo(photo_advisory, language) if photo_advisory and not rejected else None,
         escalation=Escalation(domains=list(dict.fromkeys(item.domain for item in handoff)),
                               reasons=list(dict.fromkeys(item.message for item in handoff)),
                               language=language) if handoff else None,

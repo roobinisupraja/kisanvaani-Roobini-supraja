@@ -1,4 +1,4 @@
-import type { Analysis, Answer, ImageReceipt, Language, Overview, Profile, Ticket, TicketUpdate, VoiceAnswer } from './types';
+import type { Analysis, Answer, FollowUpAnswer, ImageReceipt, Language, Overview, Profile, Ticket, TicketUpdate, VoiceAnswer } from './types';
 
 function detail(payload: unknown) {
   const value = payload && typeof payload === 'object' && 'detail' in payload ? payload.detail : null;
@@ -88,17 +88,28 @@ export function createApi(isActive: () => boolean, onExpired: () => void, guest 
     ticket: (id: string) => request<Ticket>(ticket(id)),
     updateTicket: (id: string, action: 'status' | 'respond' | 'assign', data: TicketUpdate) =>
       request<Ticket>(ticket(id) + '/' + action, json(data)),
-    ask: (text: string, language: Language, image_id: string) =>
+    ask: (text: string, language: Language | undefined, image_id: string) =>
       request<Answer>(farmerApi + '/assistant', json({ text, language, ...(image_id && { image_id }) })),
-    voice: (clip: File, language: Language, imageId: string) => {
-      const query = new URLSearchParams({ language });
+    voiceLimits: () => request<{ max_upload_bytes: number }>(farmerApi + '/voice/limits'),
+    voice: async (clip: File, language: Language | undefined, imageId: string) => {
+      const query = new URLSearchParams();
+      if (language) query.set('language', language);
       if (imageId) query.set('image_id', imageId);
       const body = new FormData();
       body.append('file', clip);
-      return request<VoiceAnswer>(farmerApi + '/voice/ask?' + query, { method: 'POST', body });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(new DOMException('Voice request timed out', 'TimeoutError')), 145_000);
+      try {
+        return await request<VoiceAnswer>(farmerApi + '/voice/ask?' + query, {
+          method: 'POST', body, signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
     },
     uploadPhoto,
-    analyze: (id: string, input: { language: Language; crop?: string; question?: string }) =>
+    analyze: (id: string, input: { language?: Language; crop?: string; question?: string;
+      follow_up?: { analysis_id: string; answers: FollowUpAnswer[] } }) =>
       request<Analysis>(image(id) + '/analyze', json(input)),
   };
 }

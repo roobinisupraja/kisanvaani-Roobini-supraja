@@ -22,5 +22,5 @@ def dispatch(domain, context, intent):
     except SQLAlchemyError:
         LOGGER.warning("Structured lookup failed for domain %s", domain)
     except Exception as exc:
-        LOGGER.warning("Specialist failed for domain %s (%s)", domain, type(exc).__name__)
+        LOGGER.exception("Specialist failed for domain %s", domain)
     return AgentResult(domain=domain, status="escalate", message="agent_unavailable")

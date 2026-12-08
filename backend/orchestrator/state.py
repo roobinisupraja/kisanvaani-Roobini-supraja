@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator
 
-from backend.images.observations import PhotoContext
+from backend.images.observations import FollowUpQuestion, PhotoContext
 
 Language = Literal["en", "hi", "mr", "te", "ta", "hi-en"]
 Value = str | int | float | Decimal | Date | DateTime | bool | None
@@ -51,11 +51,38 @@ class Evidence(BaseModel):
     score: float = Field(default=1, ge=0, le=1)
 
 
+class PhotoExplanation(BaseModel):
+    title: str
+    source: Source
+    provenance: Literal["synthetic_training"] = "synthetic_training"
+    matching_signs: list[str]
+    reported_signs: list[str] = Field(default_factory=list)
+    reported_absent_signs: list[str] = Field(default_factory=list)
+    category: Literal["pest", "disease"] | None = None
+    rationale: str | None = None
+    publisher: str | None = None
+    regions: list[str] = Field(default_factory=list)
+    unverified_signs: list[str]
+    checks: list[str]
+
+
+class PhotoAdvisory(BaseModel):
+    crop: str
+    evidence_status: Literal["limited", "expert_review"]
+    explanations: list[PhotoExplanation] = Field(default_factory=list)
+    follow_up_questions: list[FollowUpQuestion] = Field(default_factory=list)
+    evidence_gap: Literal["unsupported_crop", "uncertain_photo", "no_matching_signs",
+                          "no_applicable_source", "outside_guide_region", "retrieval_unavailable"] | None = None
+    inspection_steps: list[str] = Field(default_factory=list)
+    comparison: str | None = None
+
+
 class AgentResult(BaseModel):
     domain: str
     status: Status
     message: str
     evidence: list[Evidence] = Field(default_factory=list)
+    photo_advisory: PhotoAdvisory | None = None
 
 
 class Escalation(BaseModel):
@@ -86,6 +113,7 @@ class Answer(BaseModel):
     escalation: Escalation | None = None
     safety_decisions: list[SafetyDecision] = Field(default_factory=list)
     photo: PhotoContext | None = None
+    photo_advisory: PhotoAdvisory | None = None
 
 
 class State(TypedDict, total=False):

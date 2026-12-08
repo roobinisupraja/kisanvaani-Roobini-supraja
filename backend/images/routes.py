@@ -74,10 +74,11 @@ def image_routes(subject, *, public=False):
                 verified: str = Depends(subject)):
         if not payload.question.strip():
             raise HTTPException(422, "Question must contain text.")
-        question = Question(text=payload.question, language=payload.language, image_id=image_id)
+        question = Question(text="Review this crop photo with the farmer’s follow-up answers."
+                            if payload.follow_up else payload.question, language=payload.language, image_id=image_id)
         handoff = None if public else request.app.state.handoff
         return run(response, analyze_question, request.app.state.service, handoff,
-                   image_service(request), question, verified, payload.crop)
+                   image_service(request), question, verified, payload.crop, payload.follow_up)
 
     @router.get("/{image_id}/analyses", response_model=list[RecordedAnalysis])
     def history(image_id: UUID, request: Request, response: Response, verified: str = Depends(subject),

@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { BookOpen, ShieldAlert } from 'lucide-react';
-import { displayDate } from '../lib/locale';
+import { displayDate, label } from '../lib/locale';
+import { advisoryText, answerLocale } from '../lib/advisory-locale';
 import type { Answer, Source } from '../lib/types';
 import { useSession } from './session';
 import { StatusBadge } from './primitives';
@@ -26,28 +27,30 @@ export function Sources({ sources = [] }: { sources?: Source[] }) {
 export function AnswerView({ answer, facts = true, showConfidence = false, details, citations }: {
   answer: Answer; facts?: boolean; showConfidence?: boolean; details?: ReactNode; citations?: ReactNode;
 }) {
-  const { t } = useSession();
+  const locale = answerLocale(answer.language);
+  const t = (key: string) => label(locale, key);
   const flags = { caveat: 'warning', clarify: 'clarify', reject: 'blocked', escalate: 'support', answer: null };
   const flag = flags[answer.outcome];
   const observations = answer.photo?.vision?.observations ?? [];
   const warnings = [...new Set(answer.safety_decisions?.filter(item =>
     ['APPROVED_WITH_CAVEAT', 'REJECTED', 'ESCALATION_REQUIRED'].includes(item.code)).map(item => item.reason))];
-  return <div className="answer-view stack">
+  return <div className="answer-view stack" lang={locale}>
     <div className="actions">
       {flag && <span className="badge">{t(flag)}</span>}
       {showConfidence && typeof answer.confidence === 'number' &&
         <span className="badge" lang="en">Response confidence {Math.round(answer.confidence * 100)}%</span>}
     </div>
     <p lang={answer.language === 'hi-en' ? 'hi' : answer.language}>{answer.answer}</p>
-    {!!observations.length && <ul className="plain-list" lang="en">{observations.map((item, i) =>
-      <li key={i}>{item.part.replaceAll('_', ' ')} · {item.symptom.replaceAll('_', ' ')}</li>)}</ul>}
+    {!!observations.length && <ul className="plain-list">{observations.map((item, i) =>
+      <li key={i}>{advisoryText(answer.language, item.part, item.part.replaceAll('_', ' '))} · {advisoryText(answer.language, item.symptom, item.symptom.replaceAll('_', ' '))}</li>)}</ul>}
     {facts && answer.evidence?.map(({ facts }, i) => Object.values(facts).some(v => v !== null) &&
       <dl key={i} className="fact-grid" lang="en">{Object.entries(facts).filter(([, value]) => value !== null)
         .map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{String(value)}</dd></div>)}</dl>)}
     {details}
     {!!warnings.length && <div className="warning">
       <h3><ShieldAlert size={17} aria-hidden /> {t('warning')}</h3>
-      <ul>{warnings.map(reason => <li key={reason}>{reason}</li>)}</ul>
+      <ul>{locale === 'en' ? warnings.map(reason => <li key={reason}>{reason}</li>) :
+        <li>{advisoryText(answer.language, 'Safety review: check with a field officer before acting.')}</li>}</ul>
     </div>}
     {citations ?? <Sources sources={answer.evidence?.map(({ source }) => source)} />}
     {answer.escalation?.ticket_id && <div className="warning ticket-id">

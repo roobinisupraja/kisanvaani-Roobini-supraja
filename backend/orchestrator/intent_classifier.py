@@ -60,10 +60,21 @@ def language_of(text: str, fallback: str):
         if re.search(pattern, text):
             return language
     if re.search(r"[\u0900-\u097f]", text):
-        return "mr" if fallback == "mr" or has(text, ("कांदा", "उद्या", "माझ्या", "ठिबक")) else "hi"
+        if has(text, ("कांदा", "उद्या", "माझ्या", "ठिबक", "आहे", "आहेत")):
+            return "mr"
+        if has(text, ("क्या", "है", "हैं", "में", "मेरे", "क्यों")):
+            return "hi"
+        return "mr" if fallback == "mr" else "hi"
     if has(text, ("mera", "meri", "ka", "kya", "mein", "hai", "aaj")):
         return "hi-en"
     return "en" if re.search("[A-Za-z]", text) else fallback
+
+
+def hindi_cotton_boll_damage(text: str) -> bool:
+    return all(has(text, terms) for terms in (
+        ("कपास",), ("पत्तियाँ", "पत्तियां", "पत्तियों"), ("पीली", "पीलापन"),
+        ("टिंडा", "टिंडे", "टिंडों"), ("छेद",),
+    ))
 
 
 def classify(text: str):
@@ -87,7 +98,7 @@ def classify(text: str):
         ("supply_status", SUPPLY, "supply_chain"), ("financial_records", FINANCE, "finance"),
         ("crop_evidence", CROP_HEALTH, "crop_health"),
     ):
-        if has(text, keywords):
+        if has(text, keywords) or (domain == "crop_health" and hindi_cotton_boll_damage(text)):
             return intent, [domain]
     if has(text, ("election", "elections", "चुनाव", "निवडणूक", "ఎన్నిక", "தேர்தல்")):
         return "off_topic", []

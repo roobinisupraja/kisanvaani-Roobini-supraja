@@ -67,8 +67,13 @@ class Handoff:
 
     @staticmethod
     def _display(row, language, history=()):
-        messages = RESOLVED if row["resolved_at"] else QUEUED if row["status"] == "PENDING" else ASSIGNED
-        return Ticket(**row, message=messages[LANG_INDEX[language]], history=list(history))
+        return Ticket(**row, message=Handoff.message(row["status"], language, resolved=bool(row["resolved_at"])),
+                      history=list(history))
+
+    @staticmethod
+    def message(status, language, *, resolved=False):
+        messages = RESOLVED if resolved else QUEUED if status == "PENDING" else ASSIGNED
+        return messages[LANG_INDEX[language]]
 
     def create(self, subject, question, escalation, decisions, *, session=None):
         with (nullcontext(session) if session is not None
@@ -111,7 +116,7 @@ class Handoff:
                     CAST(:evidence AS jsonb), :safety_reason, :priority, :status
                 ) RETURNING *
             """), fields).mappings().one()
-            return self._display(dict(row), actor.language)
+            return self._display(dict(row), escalation.language)
 
     def list(self, subject, limit, offset):
         with self.database.session(subject) as (queries, actor):

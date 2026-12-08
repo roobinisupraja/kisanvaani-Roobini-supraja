@@ -9,6 +9,7 @@ import { AssistantAnswer } from './assistant-answer';
 import { ConversationHistory, type Conversation } from './conversation-history';
 import { useSession } from './session';
 import { LanguageSelect } from './shell';
+import { advisoryText, inputLocale } from '../lib/advisory-locale';
 import { Recorder } from './recording';
 import styles from './assistant.module.css';
 
@@ -18,20 +19,20 @@ const suggestions = {
 };
 
 export function Assistant() {
-  const { api, language, turns, addTurn, t, guest } = useSession();
+  const { api, language, answerLanguage, turns, addTurn, t, guest } = useSession();
   const params = useSearchParams();
   const image = params.get('image_id') || '';
   const initialQuestion = (params.get('question') || '').slice(0, 1500);
   return <ConversationWorkspace key={JSON.stringify([image, initialQuestion])} image={image} initialQuestion={initialQuestion}
-    session={{ api, language, turns, addTurn, t, guest }} />;
+    session={{ api, language, answerLanguage, turns, addTurn, t, guest }} />;
 }
 
 function ConversationWorkspace({ image, initialQuestion, session }: {
   image: string;
   initialQuestion: string;
-  session: Pick<ReturnType<typeof useSession>, 'api' | 'language' | 'turns' | 'addTurn' | 't' | 'guest'>;
+  session: Pick<ReturnType<typeof useSession>, 'api' | 'language' | 'answerLanguage' | 'turns' | 'addTurn' | 't' | 'guest'>;
 }) {
-  const { api, language, turns, addTurn, t, guest } = session;
+  const { api, language, answerLanguage, turns, addTurn, t, guest } = session;
   const workspaceId = useId();
   const nextDraft = useRef(0);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -44,6 +45,7 @@ function ConversationWorkspace({ image, initialQuestion, session }: {
   const [question, setQuestion] = useState(initialQuestion);
   const [clip, setClip] = useState<File | null>(null);
   const [busy, setBusy] = useState<'text' | 'voice' | null>(null);
+  const requestPending = useRef(false);
   const [error, setError] = useState('');
   const [speech, setSpeech] = useState<Speech | null>(null);
 
@@ -88,31 +90,42 @@ function ConversationWorkspace({ image, initialQuestion, session }: {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = question.trim();
-    if (!text || busy) return;
+    if (!text || requestPending.current) return;
+    requestPending.current = true;
     setBusy('text'); setError(''); setSpeech(null);
     try {
-      const answer = await api.ask(text, language, attachedImage);
-      addTurn({ question: text, answer, conversationId: selected });
+      const answer = await api.ask(text, answerLanguage, attachedImage);
+      addTurn({ question: text, answer, conversationId: selected, imageId: attachedImage });
       setQuestion('');
-    } catch (error) { setError(errorMessage(error)); }
-    finally { setBusy(null); }
+    } catch (error) {
+      setError(advisoryText(answerLanguage ?? inputLocale(text) ?? language,
+        'Request failed. Please try again.', errorMessage(error)));
+    }
+    finally { requestPending.current = false; setBusy(null); }
   }
 
-  async function sendAudio() {
-    if (!clip || busy) return;
+  async function sendAudio(file = clip) {
+    if (!file || requestPending.current) return;
+    requestPending.current = true;
     setBusy('voice'); setError(''); setSpeech(null);
     try {
-      const payload = await api.voice(clip, language, attachedImage);
+      const payload = await api.voice(file, answerLanguage, attachedImage);
       if (payload.assistant) {
         addTurn({ question: payload.speech.transcript, answer: payload.assistant, audio: payload.audio,
-          audioStatus: payload.audio_status, conversationId: selected });
+          audioStatus: payload.audio_status, conversationId: selected, imageId: attachedImage });
         setClip(null);
       } else {
         setSpeech(payload.speech);
-        if (payload.speech.transcript) setQuestion(payload.speech.transcript);
+        if (payload.speech.transcript && payload.speech.transcript.length <= 1500) setQuestion(payload.speech.transcript);
+        if (payload.speech.status === 'recognized') setClip(null);
       }
-    } catch (error) { setError(errorMessage(error)); }
-    finally { setBusy(null); }
+    } catch (error) {
+      const message = error instanceof Error && error.name === 'TimeoutError' ?
+        'Voice processing took too long. Press Send audio to retry, or send the recording in shorter parts.' :
+        error instanceof TypeError ? 'The recording could not be sent. Check your connection and press Send audio to retry.' :
+          errorMessage(error);
+      setError(advisoryText(answerLanguage ?? language, 'Request failed. Please try again.', message));
+    } finally { requestPending.current = false; setBusy(null); }
   }
 
   function edit(text: string) {
@@ -169,11 +182,15 @@ function ConversationWorkspace({ image, initialQuestion, session }: {
               onClick={() => setAttachedImage('')}><X size={17} aria-hidden /></button>
           </div>}
           {clip && <div className={styles.attachment} lang="en"><AudioLines size={16} aria-hidden /> <span>{clip.name}</span>
-            <button type="button" onClick={sendAudio} disabled={!!busy}>Send audio</button>
+            <button type="button" onClick={() => sendAudio()} disabled={!!busy}>Send audio</button>
             <button type="button" className={styles.iconButton} aria-label="Remove recording" disabled={!!busy}
               onClick={() => setClip(null)}><X size={17} aria-hidden /></button>
           </div>}
           {speech?.message && <p className="warning" role="status" lang={speech.language === 'hi-en' ? 'hi' : speech.language ?? 'en'}>{speech.message}</p>}
+          {speech && speech.transcript.length > 1500 && <details className={styles.transcript} open>
+            <summary>Recognized transcript</summary>
+            <p dir="auto" lang={speech.language === 'hi-en' ? 'hi' : speech.language ?? 'en'}>{speech.transcript}</p>
+          </details>}
           {error && <p className="warning" role="alert" lang="en">{error}</p>}
           <div className={styles.inputFrame}>
             <label className={styles.inputLabel} htmlFor="question">{t('question')}</label>
@@ -181,7 +198,10 @@ function ConversationWorkspace({ image, initialQuestion, session }: {
               onChange={event => setQuestion(event.target.value)} disabled={!!busy} dir="auto" />
             <div className={styles.composerTools}>
               <div className={styles.voiceTools} key={selected}>
-                <Recorder onReady={setClip} disabled={!!busy} />
+                <Recorder getLimits={api.voiceLimits} onReady={(file, send) => {
+                  setClip(file);
+                  if (send) void sendAudio(file);
+                }} disabled={!!busy} />
                 <label className={'file-button ' + styles.wav} lang="en"><FileAudio size={16} aria-hidden /> Upload WAV
                   <input type="file" accept=".wav,audio/wav" aria-label="Upload WAV" disabled={!!busy}
                     onChange={event => {

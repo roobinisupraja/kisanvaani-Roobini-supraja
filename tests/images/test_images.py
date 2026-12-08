@@ -1,12 +1,15 @@
 """Deterministic quality tests and live owner-scoped photo workflow tests."""
 
+import base64
 import io
 import json
 import os
 import unittest
 import wave
+from contextlib import nullcontext
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 from uuid import UUID
 
 import httpx
@@ -22,8 +25,10 @@ from backend.images.errors import ImageError
 from backend.images.observations import Observation, VisionResult
 from backend.images.provider import GeminiVision, VisionFailure, configured_provider
 from backend.images.quality import validate_image
-from backend.images.service import ImageSettings
+from backend.images.service import CropImages, ImageSettings
 from backend.orchestrator.orchestrator import Orchestrator
+from backend.rag.retriever import Citation, Evidence as RetrievedEvidence
+from backend.safety.evidence_validator import knowledge_manifest
 from backend.voice.providers import Transcription
 from backend.voice.service import VoiceService, VoiceSettings
 
@@ -48,6 +53,13 @@ def wav():
         stream.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
         stream.writeframes(b"\xb0\x04\x50\xfb" * 4000)
     return output.getvalue()
+
+
+def gemini_output(result):
+    return {"status": "completed", "steps": [
+        {"type": "thought"},
+        {"type": "model_output", "content": [{"type": "text", "text": json.dumps(result)}]},
+    ]}
 
 
 class FakeVision:
@@ -109,12 +121,9 @@ class ImageUnitTests(unittest.TestCase):
             self.assertEqual(body["model"], "gemini-3.5-flash-lite")
             self.assertFalse(body["store"])
             self.assertEqual(body["input"][1]["mime_type"], "image/jpeg")
+            self.assertEqual(base64.b64decode(body["input"][1]["data"], validate=True), CLEAR)
             self.assertEqual(body["response_format"]["mime_type"], "application/json")
-            return httpx.Response(200, json={"status": "completed", "steps": [
-                {"type": "thought"}, {"type": "model_output", "content": [
-                    {"type": "text", "text": json.dumps(valid)}
-                ]}
-            ]})
+            return httpx.Response(200, json=gemini_output(valid))
 
         with httpx.Client(transport=httpx.MockTransport(transport)) as client:
             provider = GeminiVision(client, "fake-key", "gemini-3.5-flash-lite")
@@ -125,6 +134,284 @@ class ImageUnitTests(unittest.TestCase):
         with patch.dict(os.environ, {"GEMINI_API_KEY": ""}), configured_provider() as provider:
             self.assertIsNone(provider)
 
+    def test_public_photo_recovers_from_503_and_sends_observations_to_retriever(self):
+        replies = iter([
+            httpx.Response(503, text="provider unavailable"),
+            httpx.Response(200, json=gemini_output(FakeVision().result.model_dump(mode="json"))),
+        ])
+        transport = Mock(side_effect=lambda request: next(replies))
+        query = SimpleNamespace(rows=lambda *args, **kwargs: [])
+        db = SimpleNamespace(public_session=lambda: nullcontext(query))
+        retriever = Mock()
+        retriever.retrieve.return_value = []
+        service = Orchestrator(db, retriever)
+        with httpx.Client(transport=httpx.MockTransport(transport)) as http:
+            provider = GeminiVision(http, "fake-key", "gemini-3.5-flash-lite")
+            app = create_app(service, KEY, voice=object(), image_provider=provider)
+            with TestClient(app, base_url="https://testserver") as client:
+                headers = {"x-kisanvaani-session": "1", "content-type": "image/jpeg"}
+                bad_upload = client.post("/api/public/images", content=b"invalid image", headers=headers)
+                self.assertEqual(bad_upload.status_code, 415)
+                transport.assert_not_called()
+                upload = client.post("/api/public/images", content=CLEAR, headers=headers)
+                self.assertEqual(upload.status_code, 201)
+                image_id = upload.json()["image_id"]
+                with patch("backend.images.provider.sleep") as delay, patch("backend.images.provider.uniform", return_value=0), self.assertLogs("uvicorn.error.vision"):
+                    result = client.post(f"/api/public/images/{image_id}/analyze", json={"crop": "soybean"},
+                                         headers={"x-kisanvaani-session": "1"})
+        self.assertEqual(transport.call_count, 2)
+        delay.assert_called_once_with(0.5)
+        self.assertEqual(result.status_code, 200)
+        answer = result.json()["assistant"]
+        self.assertEqual(answer["photo"]["status"], "ready")
+        self.assertEqual(answer["photo"]["vision"]["observations"][0]["symptom"], "powdery_surface")
+        retriever.retrieve.assert_called_once()
+        args, kwargs = retriever.retrieve.call_args
+        self.assertIn("soybean Rust signs Powder visible on a leaf.", args[0])
+        self.assertEqual(kwargs["crop"], "soybean")
+        self.assertEqual(answer["outcome"], "escalate")
+        self.assertEqual(answer["safety_decisions"][0]["reason"], "photo_guidance_unavailable")
+
+    def test_vision_failures_escalate_and_log_without_provider_data(self):
+        for failure, expected_calls, category in (
+            (httpx.Response(503, text="private-provider-data"), 3, "temporary"),
+            (httpx.Response(429, headers={"Retry-After": "120"}), 1, "rate_limited"),
+            (httpx.Response(401, text="private-provider-data"), 1, "configuration"),
+            (httpx.Response(400, json={"error": {"details": [{"reason": "API_KEY_INVALID"}]}}), 1, "configuration"),
+            (httpx.Response(400, text="private-provider-data"), 1, "request_rejected"),
+            (httpx.ReadTimeout("private-provider-data"), 3, "timeout"),
+            (httpx.Response(200, text="private-provider-data"), 1, "invalid_response"),
+            (httpx.Response(200, json=gemini_output({"private-provider-data": True})), 1, "invalid_response"),
+            (httpx.Response(200, json={"status": "completed", "steps": []}), 1, "invalid_response"),
+        ):
+            transport = Mock(side_effect=failure) if isinstance(failure, Exception) else Mock(return_value=failure)
+            with self.subTest(category=category), httpx.Client(transport=httpx.MockTransport(transport)) as http:
+                provider = GeminiVision(http, "private-key", "gemini-3.5-flash-lite")
+                images = CropImages(None, provider, ImageSettings())
+                with patch("backend.images.provider.sleep"), self.assertLogs("uvicorn.error.vision", "DEBUG") as log:
+                    photo = images._observe({"quality": {"status": "pass"}, "jpeg": CLEAR}, "maize")
+                self.assertEqual(photo.status, "vision_failed")
+                self.assertEqual(photo.failure_category, category)
+                self.assertIsNone(photo.vision)
+                self.assertEqual(transport.call_count, expected_calls)
+                logs = "\n".join(log.output)
+                self.assertIn(f"category={category}", logs)
+                self.assertIn(f"attempt={expected_calls}", logs)
+                self.assertIn("traceback (most recent call last)", logs)
+                self.assertNotIn("private-provider-data", logs)
+                self.assertNotIn("private-key", logs)
+
+    def test_backoff_for_multiple_transient_failures_and_retry_after(self):
+        for failures, delays in (
+            ([httpx.ConnectError("temporary"), httpx.Response(502)], [0.6, 1.1]),
+            ([httpx.Response(429, headers={"Retry-After": "3"})], [3.1]),
+        ):
+            transport = Mock(side_effect=[*failures, httpx.Response(
+                200, json=gemini_output(FakeVision().result.model_dump(mode="json")))])
+            with httpx.Client(transport=httpx.MockTransport(transport)) as http:
+                with patch("backend.images.provider.sleep") as delay, patch("backend.images.provider.uniform", return_value=0.1):
+                    result = GeminiVision(http, "fake-key", "gemini-3.5-flash-lite").observe(CLEAR)
+            self.assertTrue(result.plant_visible)
+            self.assertEqual([call.args[0] for call in delay.call_args_list], delays)
+
+    def test_retrieval_failure_keeps_observations_in_result_and_history(self):
+        query = SimpleNamespace(rows=lambda *args, **kwargs: [])
+        database = SimpleNamespace(public_session=lambda: nullcontext(query))
+        retriever = Mock()
+        retriever.retrieve.side_effect = RuntimeError("private retrieval details")
+        service = Orchestrator(database, retriever)
+        app = create_app(service, KEY, voice=object(), image_provider=FakeVision())
+        headers = {"x-kisanvaani-session": "1"}
+        with TestClient(app, base_url="https://testserver") as client:
+            upload = client.post("/api/public/images", content=CLEAR,
+                                 headers={**headers, "content-type": "image/jpeg"})
+            self.assertEqual(upload.status_code, 201)
+            path = f"/api/public/images/{upload.json()['image_id']}"
+            with self.assertLogs("uvicorn.error.crop_health") as log:
+                response = client.post(path + "/analyze", headers=headers, json={"crop": "soybean"})
+            self.assertEqual(response.status_code, 200)
+            answer = response.json()["assistant"]
+            self.assertEqual(answer["outcome"], "escalate")
+            self.assertEqual(answer["safety_decisions"][0]["reason"], "photo_retrieval_failed")
+            self.assertEqual(answer["photo"]["status"], "ready")
+            self.assertTrue(answer["photo"]["vision"]["observations"])
+            self.assertEqual(client.get(path + "/analyses").json()[0]["assistant"], answer)
+            self.assertNotIn("private retrieval details", "\n".join(log.output))
+
+    def test_advisory_matches_reviewed_signs_and_filters_synthetic_retrieval(self):
+        doc = knowledge_manifest()["KB-CROP-COT-EN"]
+
+        def hit(section, score, **changes):
+            fields = dict(path=doc.path, filename=doc.filename, document_id=doc.doc_id, title=doc.title,
+                          page=None, section=section, version=doc.version, language="en",
+                          effective_from=str(doc.effective_from), method="docx", active=True)
+            return RetrievedEvidence("Synthetic fictional product and dose", Citation(**(fields | changes)), score)
+
+        vision = FakeVision()
+        vision.result.observations = [Observation(part="fruit", symptom="holes", severity="minor", affected_areas=2),
+                                      Observation(part="leaf", symptom="browning")]
+        retriever = Mock()
+        retriever.retrieve.return_value = [
+            hit("2. Whitefly", 0.99), hit("3. Spraying rules", 0.98),
+            hit("1. Pink bollworm", 0.97, version=999), hit("1. Pink bollworm", 0.9),
+            hit("1. Pink bollworm", 0.85),
+        ]
+        database = SimpleNamespace(public_session=lambda: nullcontext(SimpleNamespace(rows=lambda *args: [])))
+        app = create_app(Orchestrator(database, retriever), KEY, voice=object(), image_provider=vision)
+        headers = {"x-kisanvaani-session": "1"}
+        with TestClient(app, base_url="https://testserver") as client:
+            upload = client.post("/api/public/images", headers={**headers, "content-type": "image/jpeg"}, content=CLEAR)
+            path = f"/api/public/images/{upload.json()['image_id']}/analyze"
+
+            def analyze(crop):
+                return client.post(path, headers=headers, json={"crop": crop}).json()["assistant"]
+
+            cotton = analyze("cotton")
+            advisory = cotton["photo_advisory"]
+            self.assertEqual(advisory["evidence_status"], "limited")
+            self.assertEqual(cotton["outcome"], "escalate")
+            self.assertEqual(cotton["confidence"], 0)
+            self.assertEqual(len(advisory["explanations"]), 1)
+            match = advisory["explanations"][0]
+            self.assertEqual(match["title"], "Pink bollworm")
+            self.assertEqual(match["provenance"], "synthetic_training")
+            self.assertEqual(match["source"]["path"], doc.path)
+            self.assertEqual(match["source"]["section"], "1. Pink bollworm")
+            self.assertEqual(match["source"]["version"], doc.version)
+            self.assertEqual(match["publisher"], doc.publisher)
+            self.assertEqual(match["category"], "pest")
+            self.assertIn("Holes alone cannot distinguish the cause.", match["rationale"])
+            self.assertIn("Holes on the fruit or boll.", match["matching_signs"])
+            self.assertIn("Twisted flowers.", match["unverified_signs"])
+            self.assertTrue(any("already open" in step for step in advisory["inspection_steps"]))
+            self.assertNotIn("fictional product and dose", json.dumps(cotton))
+            vision.result.observations.append(Observation(part="leaf", symptom="visible_insects"))
+            self.assertIn("do not clearly favour", analyze("cotton")["photo_advisory"]["comparison"])
+            vision.result.observations.append(Observation(part="flower", symptom="twisting"))
+            compared = analyze("cotton")["photo_advisory"]
+            self.assertEqual([item["title"] for item in compared["explanations"]], ["Pink bollworm", "Whitefly"])
+            self.assertIn("Pink bollworm overlaps with more", compared["comparison"])
+            retriever.retrieve.return_value = [hit("1. Pink bollworm", 0.79)]
+            weak = analyze("cotton")
+            self.assertEqual(weak["photo_advisory"]["evidence_status"], "expert_review")
+            self.assertEqual(weak["photo_advisory"]["explanations"], [])
+            self.assertEqual(weak["photo_advisory"]["evidence_gap"], "no_applicable_source")
+            retriever.retrieve.reset_mock()
+            unsupported = analyze("maize")
+            self.assertEqual(unsupported["photo_advisory"]["evidence_status"], "expert_review")
+            self.assertEqual(unsupported["photo_advisory"]["follow_up_questions"], [])
+            self.assertEqual(unsupported["photo_advisory"]["evidence_gap"], "unsupported_crop")
+            self.assertTrue(unsupported["photo_advisory"]["inspection_steps"])
+            retriever.retrieve.assert_not_called()
+
+    def test_localized_photo_sections_and_follow_up_preserve_citation_metadata(self):
+        vision = FakeVision()
+        vision.result.observations = [Observation(part="fruit", symptom="holes")]
+        doc = knowledge_manifest()["KB-CROP-COT-EN"]
+        citation = Citation(doc.path, doc.filename, doc.doc_id, doc.title, None, "1. Pink bollworm",
+                            doc.version, "en", str(doc.effective_from), "docx", True)
+        retriever = Mock()
+        retriever.retrieve.return_value = [RetrievedEvidence("Training fixture", citation, 0.89)]
+        database = SimpleNamespace(public_session=lambda: nullcontext(SimpleNamespace(rows=lambda *args: [])))
+        app = create_app(Orchestrator(database, retriever), KEY, voice=object(), image_provider=vision)
+        headers = {"x-kisanvaani-session": "1"}
+        with TestClient(app, base_url="https://testserver") as client:
+            upload = client.post("/api/public/images", headers={**headers, "content-type": "image/jpeg"}, content=CLEAR)
+            path = f"/api/public/images/{upload.json()['image_id']}/analyze"
+
+            def analyze(question, language=None):
+                result = client.post(path, headers=headers, json={"crop": "cotton", "question": question, "language": language})
+                self.assertEqual(result.status_code, 200)
+                return result.json()
+
+            hindi = analyze("कपास के टिंडों में छेद क्यों हैं?")
+            answer = hindi["assistant"]
+            self.assertEqual(answer["language"], "hi")
+            advisory = answer["photo_advisory"]
+            explanation = advisory["explanations"][0]
+            self.assertEqual(explanation["title"], "गुलाबी सुंडी")
+            self.assertIn("वजह तय नहीं होती", explanation["rationale"])
+            self.assertEqual(explanation["source"]["section"], citation.section)
+            self.assertEqual(explanation["source"]["record"], doc.doc_id)
+            self.assertIn("तस्वीर", advisory["inspection_steps"][0])
+            self.assertEqual(advisory["follow_up_questions"][0]["options"][0]["label"], "हरे टिंडे")
+            follow = client.post(path, headers=headers, json={"follow_up": {"analysis_id": hindi["analysis_id"],
+                                 "answers": [{"question_id": "cotton_flowers", "choices": ["yes"]}]}}).json()["assistant"]
+            self.assertEqual(follow["language"], "hi")
+            self.assertEqual(follow["photo_advisory"]["explanations"][0]["reported_signs"], ["मुड़े हुए फूल।"])
+            self.assertEqual(analyze("பருத்திச் செடியில் ஏன் துளைகள் உள்ளன?")["assistant"]["language"], "ta")
+            english = analyze("कपास पर छेद क्यों हैं?", "en")["assistant"]
+            self.assertEqual(english["language"], "en")
+            self.assertEqual(english["photo_advisory"]["explanations"][0]["title"], "Pink bollworm")
+            mixed = analyze("Cotton ke bolls mein holes hain kya?")["assistant"]
+            self.assertEqual(mixed["language"], "hi-en")
+            self.assertEqual(mixed["photo_advisory"]["explanations"][0]["title"], "गुलाबी सुंडी")
+
+    def test_farmer_follow_up_reuses_saved_observations_and_requires_a_citation(self):
+        vision = FakeVision()
+        vision.result.observations = [Observation(part="leaf", symptom="holes")]
+        doc = knowledge_manifest()["KB-CROP-COT-EN"]
+        citation = Citation(doc.path, doc.filename, doc.doc_id, doc.title, None, "1. Pink bollworm",
+                            doc.version, "en", str(doc.effective_from), "docx", True)
+        retriever = Mock()
+        retriever.retrieve.return_value = [RetrievedEvidence("Synthetic fixture", citation, 0.89)]
+        database = SimpleNamespace(public_session=lambda: nullcontext(SimpleNamespace(rows=lambda *args: [])))
+        app = create_app(Orchestrator(database, retriever), KEY, voice=object(), image_provider=vision)
+        headers = {"x-kisanvaani-session": "1"}
+        with TestClient(app, base_url="https://testserver") as client:
+            upload = client.post("/api/public/images", headers={**headers, "content-type": "image/jpeg"}, content=CLEAR)
+            image_path = f"/api/public/images/{upload.json()['image_id']}"
+            parent = client.post(image_path + "/analyze", headers=headers, json={"crop": "cotton"}).json()
+            initial = parent["assistant"]
+            self.assertEqual(initial["photo_advisory"]["explanations"], [])
+            self.assertEqual(initial["photo_advisory"]["evidence_gap"], "no_matching_signs")
+            self.assertEqual([item["id"] for item in initial["photo_advisory"]["follow_up_questions"]],
+                             ["cotton_holes", "cotton_flowers", "cotton_larvae", "distribution"])
+
+            def follow(choices):
+                return client.post(image_path + "/analyze", headers=headers, json={
+                    "crop": "maize", "follow_up": {"analysis_id": parent["analysis_id"], "answers": [
+                        {"question_id": "cotton_holes", "choices": choices},
+                        {"question_id": "cotton_flowers", "choices": ["no"]},
+                    ]},
+                })
+
+            self.assertEqual(follow(["not_sure", "bolls"]).status_code, 422)
+            unknown = follow(["not_sure"]).json()["assistant"]
+            self.assertEqual(unknown["outcome"], "escalate")
+            self.assertFalse(unknown["photo_advisory"]["explanations"])
+            self.assertFalse(unknown["photo_advisory"]["follow_up_questions"])
+            retriever.retrieve.assert_not_called()
+
+            supported = follow(["bolls", "leaves"]).json()["assistant"]
+            self.assertEqual(supported["photo"]["vision"], initial["photo"]["vision"])
+            self.assertEqual(supported["photo"]["crop"], "cotton")
+            self.assertEqual(supported["outcome"], "escalate")
+            match = supported["photo_advisory"]["explanations"][0]
+            self.assertEqual(match["reported_signs"], ["Holes on the fruit or boll."])
+            self.assertEqual(match["matching_signs"], [])
+            self.assertEqual(match["reported_absent_signs"], ["Twisted flowers."])
+            self.assertNotIn("Twisted flowers.", match["unverified_signs"])
+            self.assertEqual(match["source"]["section"], citation.section)
+            self.assertIn("Holes on the fruit or boll.", retriever.retrieve.call_args.args[0])
+            retriever.retrieve.return_value = [RetrievedEvidence("Below threshold", citation, 0.79)]
+            self.assertFalse(follow(["bolls"]).json()["assistant"]["photo_advisory"]["explanations"])
+            self.assertEqual(vision.calls, 1)
+            self.assertEqual(len(client.get(image_path + "/analyses").json()), 4)
+            other = client.post("/api/public/images", headers={**headers, "content-type": "image/jpeg"}, content=CLEAR)
+            cross_image = client.post(f"/api/public/images/{other.json()['image_id']}/analyze", headers=headers, json={
+                "follow_up": {"analysis_id": parent["analysis_id"],
+                              "answers": [{"question_id": "cotton_holes", "choices": ["bolls"]}]},
+            })
+            self.assertEqual(cross_image.status_code, 404)
+            vision.result.confidence = 0.2
+            vision.result.observations = [Observation(part="fruit", symptom="holes")]
+            retriever.retrieve.reset_mock()
+            uncertain = client.post(image_path + "/analyze", headers=headers, json={"crop": "cotton"}).json()
+            self.assertEqual(uncertain["assistant"]["photo"]["status"], "uncertain")
+            self.assertTrue(uncertain["assistant"]["photo_advisory"]["follow_up_questions"])
+            self.assertFalse(uncertain["assistant"]["photo_advisory"]["explanations"])
+            retriever.retrieve.assert_not_called()
 
 @unittest.skipUnless(os.getenv("RUN_IMAGE_TESTS") == "1", "requires PostgreSQL, Qdrant and migrations")
 class ImageIntegrationTests(unittest.TestCase):
@@ -212,13 +499,17 @@ class ImageIntegrationTests(unittest.TestCase):
         image_id = self.upload()["image_id"]
         data = self.analyze(image_id, crop="soybean", question="What are the symptoms of soybean rust?")
         answer = data["assistant"]
-        self.assertEqual(answer["safety_decisions"][0]["code"], "APPROVED_WITH_CAVEAT")
+        self.assertEqual(answer["safety_decisions"][0]["code"], "ESCALATION_REQUIRED")
         self.assertEqual(answer["photo"]["vision"]["observations"][0]["part"], "leaf")
-        self.assertTrue(all(hit["source"]["path"].endswith("soybean_guide_hi.pdf") for hit in answer["evidence"]))
+        self.assertTrue(all(hit["source"]["path"].endswith("soybean_guide_hi.pdf")
+                            for hit in answer["photo_advisory"]["explanations"]))
         followup = self.client.post("/api/assistant", headers=self.headers(),
                                    json={"text": "Is this soybean rust?", "image_id": image_id})
         self.assertEqual(followup.status_code, 200, followup.text)
         self.assertEqual(followup.json()["domains"], ["crop_health"])
+        ticket = (followup.json().get("escalation") or {}).get("ticket_id")
+        if ticket:
+            self.addCleanup(self.cleanup, "escalation_tickets", UUID(ticket), "ticket_id")
         self.assertEqual(len(self.client.get(f"/api/images/{image_id}/analyses", headers=self.headers()).json()), 2)
 
     def test_failure_missing_provider_and_unknown_crop_create_tickets(self):

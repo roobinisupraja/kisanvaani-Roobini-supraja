@@ -3,17 +3,31 @@
 import os
 import re
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import jwt
+from dotenv import load_dotenv
 
 ISSUER = "kisanvaani"
 AUDIENCE = "kisanvaani-assistant"
+ROOT_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 def signing_key() -> str:
+    load_dotenv(ROOT_ENV_FILE, override=False, interpolate=False, encoding="utf-8-sig")
     key = os.getenv("JWT_SECRET_KEY", "")
+    if not key:
+        raise RuntimeError(
+            "JWT_SECRET_KEY is missing or empty. Set a persistent random secret of at least "
+            "32 UTF-8 bytes in the project root .env file or deployment environment. "
+            "An existing process variable takes precedence over .env."
+        )
     if len(key.encode()) < 32:
-        raise RuntimeError("Set JWT_SECRET_KEY to at least 32 bytes")
+        raise RuntimeError(
+            "JWT_SECRET_KEY is shorter than 32 UTF-8 bytes. Set a persistent random secret "
+            "of at least 32 UTF-8 bytes in the project root .env file or deployment environment. "
+            "An existing process variable takes precedence over .env."
+        )
     return key
 
 

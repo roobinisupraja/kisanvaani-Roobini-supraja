@@ -28,6 +28,34 @@ def referral_sources(result):
 
 def validate(result: AgentResult, actor: Actor, target: str | None, threshold: float,
              question: str | None = None) -> AgentResult:
+    if result.domain == "crop_health" and result.status == "escalate" and result.photo_advisory:
+        evidence = [item for item in result.evidence if item.score >= threshold
+                    and not document_problem(item, "crop_health")]
+        matches = [match for match in result.photo_advisory.explanations
+                   if any(match.source == item.source for item in evidence)]
+        def support(match):
+            return (len(set(match.matching_signs + match.reported_signs)), -len(match.reported_absent_signs))
+
+        matches.sort(key=support, reverse=True)
+        comparison = None
+        if len(matches) == 1:
+            comparison = "One reviewed explanation fits some of the signs. Other causes remain possible."
+        elif len(matches) > 1:
+            first, second = matches[:2]
+            if support(first)[0] > support(second)[0]:
+                comparison = f"{first.title} overlaps with more of the recorded signs than the other cited explanations."
+            elif support(first) > support(second):
+                comparison = f"You reported fewer expected signs were absent for {first.title} than for the next explanation."
+            else:
+                comparison = "The recorded signs do not clearly favour one cited explanation."
+        advisory = result.photo_advisory.model_copy(update={
+            "explanations": matches, "evidence_status": "limited" if matches else "expert_review",
+            "evidence_gap": None if matches else result.photo_advisory.evidence_gap,
+            "comparison": comparison,
+        })
+        message = ("photo_guidance_unavailable" if result.message == "photo_training_matches" and not matches
+                   else result.message)
+        return result.model_copy(update={"message": message, "photo_advisory": advisory, "evidence": []})
     if (result.domain, result.status, result.message) == ("inputs", "escalate", "spray_review"):
         evidence = [item for item in result.evidence if item.source.path == "structured/dose_limits.csv"]
         if question and entities(normalize(question), CROPS) == ["soybean"]:

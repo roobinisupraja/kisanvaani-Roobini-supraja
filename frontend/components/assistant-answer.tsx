@@ -1,9 +1,11 @@
 import { BookOpen, ChevronDown, Sprout, TrendingUp } from 'lucide-react';
+import Link from 'next/link';
+import { AdvisoryCard } from '../app/crop-photo/advisory-card';
+import { advisoryText, answerLocale } from '../lib/advisory-locale';
 import type { Evidence, Language, Turn } from '../lib/types';
-import { displayDate } from '../lib/locale';
+import { displayDate, label } from '../lib/locale';
 import { AnswerView } from './evidence';
 import { Playback } from './recording';
-import { useSession } from './session';
 import styles from './assistant.module.css';
 
 function EvidenceFacts({ evidence, language }: { evidence: Evidence[]; language: Language }) {
@@ -56,22 +58,27 @@ function Citations({ evidence, language, title }: { evidence: Evidence[]; langua
 }
 
 export function AssistantAnswer({ turn }: { turn: Turn }) {
-  const { language, t } = useSession();
   const { answer } = turn;
+  const language = answerLocale(answer.language);
+  const text = (key: string) => advisoryText(answer.language, key);
   const evidence = answer.evidence ?? [];
   return <article className={styles.turn} id={'turn-' + turn.id}>
     <h2 className={styles.userMessage} dir="auto">{turn.question}</h2>
     <div className={styles.reply}>
       <p className={styles.identity}><span><Sprout size={19} aria-hidden /></span> KisanVaani</p>
-      <AnswerView answer={answer} facts={false}
+      {answer.photo_advisory ? <>
+        <AdvisoryCard answer={answer} />
+        {!!answer.photo_advisory.follow_up_questions?.length && turn.imageId &&
+          <Link href={'/crop-photo?image_id=' + encodeURIComponent(turn.imageId)}>{text('Continue on the crop photo page')}</Link>}
+      </> : <AnswerView answer={answer} facts={false}
         details={evidence.some(hit => Object.values(hit.facts).some(value => value != null)) &&
           <EvidenceFacts evidence={evidence} language={language} />}
-        citations={<Citations evidence={evidence} language={language} title={t('sources')} />} />
-      {answer.escalation && !answer.escalation.ticket_id && <p className="muted" lang="en">
-        {answer.escalation.message || 'Expert review recommended.'}
+        citations={<Citations evidence={evidence} language={language} title={label(language, 'sources')} />} />}
+      {!answer.photo_advisory && answer.escalation && !answer.escalation.ticket_id && <p className="muted" lang={language}>
+        {answer.escalation.message || text('Expert review recommended.')}
       </p>}
       <Playback audio={turn.audio} />
-      {turn.audioStatus === 'unavailable' && <p className="muted" lang="en">Audio is unavailable. The answer is shown above.</p>}
+      {turn.audioStatus === 'unavailable' && <p className="muted" lang={language}>{text('Audio is unavailable. The answer is shown above.')}</p>}
     </div>
   </article>;
 }

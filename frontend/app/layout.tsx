@@ -1,4 +1,5 @@
 import './globals.css';
+import './workspace.css';
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 import { SessionProvider } from '../components/session';

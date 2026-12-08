@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowRight, ArrowUpRight, Bell, CloudSun, Droplets, Leaf, MapPin, TrendingUp } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bell, CloudSun, Droplets, Leaf, MapPin, Package, ScrollText, TrendingUp } from 'lucide-react';
 import { useSession } from './session';
 import { PageHeading, RemoteState, StatusBadge } from './primitives';
 import { displayDate } from '../lib/locale';
@@ -10,6 +10,8 @@ import { farmerLinks } from './shell';
 import { useRemote } from '../lib/use-remote';
 import type { Api } from '../lib/api';
 import type { Analysis, Answer } from '../lib/types';
+import { MarketBoard } from './market-board';
+import { EmptyState, PanelHeading } from './workspace-ui';
 
 const loadOverview = (api: Api) => api.overview();
 const loadTickets = (api: Api) => api.tickets(5);
@@ -32,8 +34,9 @@ export function Dashboard() {
   const advisories = [overview.data?.weather, ...(overview.data?.market ?? [])]
     .filter((answer): answer is Answer => answer?.outcome === 'caveat');
 
-  return <div className="stack dashboard">
-    <section className="hero">
+  return <div className="stack dashboard product-page">
+    <section className="hero farm-hero">
+      <div className="farm-hero-copy">
       {!guest && profile?.district && <p className="hero-location"><MapPin size={16} aria-hidden /> {profile.district}</p>}
       <h1>{t('welcome')}</h1>
       <p className="hero-name">{guest ? 'KisanVaani farmer dashboard' : profile?.name}</p>
@@ -41,6 +44,8 @@ export function Dashboard() {
         <Link className="button" href="/assistant">{t('ask')} <ArrowRight size={17} aria-hidden /></Link>
         <Link className="button subtle" href="/assistant#voice">{t('speak')}</Link>
       </div>
+      </div>
+      <div className="farm-hero-image" aria-hidden="true" />
     </section>
 
     <section aria-labelledby="conditions">
@@ -50,8 +55,7 @@ export function Dashboard() {
         <Snapshot title="weather" href="/weather" answer={overview.data?.weather} busy={overview.busy} />
         <Snapshot title="market" href="/market" answer={overview.data?.market[0]} busy={overview.busy} />
         <section className="panel snapshot">
-          <span className="tile-icon leaf"><Leaf size={21} aria-hidden /></span>
-          <h2><Link href="/crop-photo">{t('photo')}<ArrowUpRight size={16} aria-hidden /></Link></h2>
+          <PanelHeading icon={Leaf} title={<Link href="/crop-photo">{t('photo')}<ArrowUpRight size={16} aria-hidden /></Link>} />
           <RemoteState state={analyses} /><RemoteState state={uploads} />
           {analyses.data?.[0] ? <LatestAnalysis analysis={analyses.data[0]} /> :
             !analyses.busy && !uploads.busy && !analyses.error && !uploads.error && <p className="muted" lang="en">Upload a photo to check your crop.</p>}
@@ -62,7 +66,7 @@ export function Dashboard() {
     <section aria-labelledby="quick-actions">
       <h2 id="quick-actions" className="section-heading" lang="en">Quick actions</h2>
       <div className="quick-actions">
-        {farmerLinks.slice(1).map(({ href, label, Icon }) => <Link className="quick-action" href={href} key={href}>
+        {[...farmerLinks.slice(1), { href: '/orders', label: 'orders', Icon: Package }].map(({ href, label, Icon }) => <Link className="quick-action" href={href} key={href}>
           <span className="tile-icon"><Icon size={20} aria-hidden /></span>
           <span>{t(label === 'assistant' ? 'ask' : label)}</span><ArrowUpRight className="tile-arrow" size={15} aria-hidden />
         </Link>)}
@@ -119,8 +123,7 @@ function Snapshot({ title, href, answer, busy }: { title: 'weather' | 'market'; 
   const Icon = weather ? CloudSun : TrendingUp;
   const value = weather ? facts?.temp_max_c : facts?.modal_price;
   return <section className="panel snapshot">
-    <span className={weather ? 'tile-icon blue' : 'tile-icon gold'}><Icon size={21} aria-hidden /></span>
-    <h2><Link href={href}>{t(title)}<ArrowUpRight size={16} aria-hidden /></Link></h2>
+    <PanelHeading icon={Icon} title={<Link href={href}>{t(title)}<ArrowUpRight size={16} aria-hidden /></Link>} />
     {facts && value != null ? <>
       <p className="muted">{facts.district || [facts.commodity, facts.mandi].filter(Boolean).join(' · ')}</p>
       <div className="kpi">{value}{weather ? ' °C' : ''}</div>
@@ -143,19 +146,26 @@ function Resource({ kind }: { kind: 'weather' | 'market' | 'schemes' }) {
   const items = kind === 'weather' ? (weather ? [weather] : []) : overview.data?.market ?? [];
   const description = {
     weather: 'District forecast and the evidence behind it.',
-    market: 'Latest available mandi quotes for your crops. Historical prices are unavailable here.',
-    schemes: 'Government schemes listed for your cooperative account.',
+    market: 'Compare available mandi prices by crop and market.',
+    schemes: guest ? 'Browse agricultural schemes and their published references.' : 'Browse government schemes available to your cooperative account.',
   };
-  return <div className="stack">
-    {guest && kind === 'weather' && <Link href="/assistant">{t('ask')}</Link>}
-    <PageHeading title={t(kind)} description={guest && kind === 'weather' ? 'Sample district forecast. Ask KisanVaani for a forecast in another supported district.' : description[kind]} /><RemoteState state={overview} />
-    <div className="resource-grid">
+  return <div className="stack product-page">
+    <PageHeading title={t(kind)} description={guest && kind === 'weather' ? 'Sample district forecast. Ask KisanVaani for a forecast in another supported district.' : description[kind]} />
+    <RemoteState state={overview} />
+    {kind === 'market' && overview.data && <MarketBoard key={String(guest)} answers={overview.data.market} />}
+    {kind !== 'market' && <div className="resource-grid">
       {kind === 'schemes' ? overview.data?.schemes.map(scheme => <section className="panel" key={scheme.scheme_id}>
-        <h2 lang="en">{scheme.name}</h2><p>{scheme.current_document.split('/').at(-1)}</p>
+        <PanelHeading icon={ScrollText} title={scheme.name} />
+        <p className="muted">{scheme.current_document.split('/').at(-1)}</p>
         <Link className="button subtle" href={'/assistant?question=' + encodeURIComponent('Tell me about ' + scheme.name)}>{t('ask')}</Link>
-      </section>) : items.map((answer, index) => <section className="panel" key={index}><AnswerView answer={answer} /></section>)}
-    </div>
-    {overview.data && !(kind === 'schemes' ? overview.data.schemes.length : items.length) && <p>{t('empty')}</p>}
+      </section>) : items.map((answer, index) => <section className="panel weather-report" key={index}>
+        <PanelHeading icon={CloudSun} title="District forecast" />
+        <AnswerView answer={answer} />
+        {guest && <Link className="button subtle" href="/assistant">{t('ask')}</Link>}
+      </section>)}
+    </div>}
+    {kind !== 'market' && overview.data && !(kind === 'schemes' ? overview.data.schemes.length : items.length) &&
+      <section className="panel"><EmptyState icon={kind === 'schemes' ? ScrollText : CloudSun} title={t('empty')} /></section>}
   </div>;
 }
 

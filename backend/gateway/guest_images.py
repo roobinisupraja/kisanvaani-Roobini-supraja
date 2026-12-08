@@ -16,7 +16,7 @@ from backend.images.errors import ImageError
 from backend.images.guidance import retake_guidance
 from backend.images.models import ImageReceipt, RecordedAnalysis
 from backend.images.quality import ValidatedImage, validate_image
-from backend.images.service import CropImages
+from backend.images.service import CropImages, prepare_follow_up
 
 COOKIE = "__Host-kisanvaani_guest"
 LIFETIME = 30 * 60
@@ -97,11 +97,16 @@ class GuestImages(CropImages):
             items = list(reversed(self._owned(owner, image_id).analyses))
             return items[offset:offset + limit]
 
-    def analyze(self, owner, question, *, crop, run, persist_ticket):
+    def analyze(self, owner, question, *, crop, run, persist_ticket, follow_up=None):
         with self.lock:
             upload = self._owned(owner, question.image_id)
-        photo = self._observe({"jpeg": upload.image.jpeg, "quality": upload.image.quality.model_dump()}, crop)
-        answer = run(question, photo)
+            previous = next((item.assistant for item in upload.analyses
+                             if follow_up and item.analysis_id == follow_up.analysis_id), None)
+        photo = (prepare_follow_up(previous, follow_up) if follow_up else
+                 self._observe({"jpeg": upload.image.jpeg, "quality": upload.image.quality.model_dump()}, crop))
+        scoped_question = (question.model_copy(update={"language": previous.language})
+                           if previous and not question.language else question)
+        answer = run(scoped_question, photo)
         if answer.safety_status != "rejected":
             answer.photo = photo
         record = RecordedAnalysis(analysis_id=uuid4(), image_id=question.image_id,

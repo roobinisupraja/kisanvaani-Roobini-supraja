@@ -79,6 +79,11 @@ def voice_routes(subject, *, public=False):
         response.headers["Cache-Control"] = "no-store"
         return await process(request, verified_subject, language)
 
+    @router.get("/limits")
+    async def limits(request: Request, response: Response, verified_subject: str = Depends(subject)):
+        response.headers["Cache-Control"] = "no-store"
+        return {"max_upload_bytes": request.app.state.voice.settings.max_bytes}
+
     @router.post("/ask", response_model=VoiceAnswer, openapi_extra=UPLOAD_SCHEMA)
     async def ask(request: Request, response: Response, language: str | None = None,
                   playback: bool = True, image_id: UUID | None = None, verified_subject: str = Depends(subject)):

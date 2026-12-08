@@ -65,24 +65,33 @@ async function mockApi(page, opts = {}) {
     if (opts.expired && path === '/api/assistant' && req.postDataJSON().text === 'Check the price') {
       return send({ detail: 'Token expired' }, 401);
     }
-    if (path === '/api/dashboard') return send({ weather, market: [answer], schemes: [] });
+    if (path === '/api/dashboard') return send({ weather, market: opts.market ?? [answer], schemes: [] });
     if (path === '/api/escalations') return send([current]);
     if (path === '/api/escalations/' + ticketId) return send(current);
     if (path === '/api/escalations/' + ticketId + '/respond') {
       Object.assign(current, { expert_response: req.postDataJSON().response, status: 'ANSWERED' });
       return send(current);
     }
+    if (path === '/api/escalations/' + ticketId + '/status') {
+      current.status = req.postDataJSON().status;
+      return send(current);
+    }
     if (path === '/api/images' && method === 'POST') return send(photo, 201);
     if (path === '/api/images') return send([photo]);
     if (opts.forbiddenPhoto && path.startsWith('/api/images/' + photoId)) return send({ detail: 'Image not found.' }, 404);
     if (path === '/api/images/' + photoId) return send(photo);
-    if (path === '/api/images/' + photoId + '/analyses') return send([{ image_id: photoId, analysis_id: 'a1',
-      assistant: answer, created_at: photo.created_at }]);
-    if (path === '/api/images/' + photoId + '/analyze') return send({ assistant: answer });
+    if (path === '/api/images/' + photoId + '/analyses') return send((opts.photoAnswers ?? [answer])
+      .map((assistant, i) => ({ image_id: photoId, analysis_id: 'history-' + i,
+        assistant, created_at: photo.created_at })));
+    if (path === '/api/images/' + photoId + '/analyze') {
+      if (opts.analyze) return send(await opts.analyze());
+      return send({ image_id: photoId, analysis_id: 'a2', assistant: answer, created_at: photo.created_at });
+    }
     if (path === '/api/assistant') {
       const question = req.postDataJSON();
-      return send(opts.assistantAnswers?.[question.text] ?? { ...answer, language: question.language });
+      return send(opts.assistantAnswers?.[question.text] ?? { ...answer, language: question.language ?? 'en' });
     }
+    if (path === '/api/voice/limits') return send({ max_upload_bytes: opts.voiceLimit ?? 3 * 1024 * 1024 });
     if (path === '/api/voice/ask') return opts.voiceDown
       ? send({ detail: { message: 'Voice provider credentials are unavailable.' } }, 503)
       : send({ speech: { transcript: 'Soybean price' }, assistant: answer, audio_status: 'ready',
@@ -216,6 +225,93 @@ test('fresh browser opens all public farmer pages and uses only guest APIs', asy
   expect(calls.some(call => call.path === '/api/escalations')).toBe(false);
 });
 
+test('farmer landing stays public during session restoration and offers optional sign-in', async ({ page }) => {
+  const calls = await mockApi(page, { sessionUnavailable: true });
+  let finishSessionCheck;
+  const pending = new Promise(resolve => { finishSessionCheck = resolve; });
+  await page.route('**/api/session', async route => {
+    await pending;
+    await route.fulfill({ status: 503, json: { detail: 'Session service unavailable' } });
+  });
+
+  await page.goto('/');
+  await expect(page.getByText('KisanVaani farmer dashboard')).toBeVisible();
+  await expect(page.getByLabel('Session token')).toHaveCount(0);
+  await expect(page.getByText('4850', { exact: true })).toBeVisible();
+  await expect(page.getByText('Test Account')).toHaveCount(0);
+  expect(calls.every(call => call.path.startsWith('/api/public/'))).toBe(true);
+  finishSessionCheck();
+
+  await page.locator('summary').filter({ hasText: 'Profile' }).click();
+  await page.getByRole('link', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByLabel('Session token')).toBeVisible();
+  await page.getByRole('link', { name: 'Back to farmer dashboard' }).click();
+  await expect(page.getByText('KisanVaani farmer dashboard')).toBeVisible();
+  await expect(page.getByLabel('Session token')).toHaveCount(0);
+});
+
+test('market filters cited quotes on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const onion = { ...answer, evidence: [{
+    source: { path: 'feeds/prices_latest.json', date: '2026-12-01' },
+    facts: { mandi: 'Nashik', commodity: 'onion', modal_price: 2300, unit: 'Rs/quintal' },
+  }] };
+  await mockApi(page, { market: [answer, onion] });
+  await page.goto('/market');
+  const table = page.getByRole('table', { name: 'Market prices' });
+  await expect(table.getByText('mandi_prices.csv')).toBeVisible();
+  await page.getByLabel('Commodity', { exact: true }).selectOption('onion');
+  await expect(table.getByText('Nashik')).toBeVisible();
+  await expect(table.getByText('Indore')).toHaveCount(0);
+  await page.getByLabel('Search quotes').fill('unmatched');
+  await expect(page.getByText('No matching quotes')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByLabel('Market', { exact: true }).selectOption('Indore');
+  await expect(table.getByText('Nashik')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('orders require a farmer session and show only the requested sourced record', async ({ page }) => {
+  const order = { ...answer, evidence: [{
+    source: { path: 'structured/orders.csv', record: 'O90001' },
+    facts: { order_id: 'O90001', item_name: 'Urea', status: 'delivered', delivered_on: '2026-12-01' },
+  }] };
+  const calls = await mockApi(page, { assistantAnswers: {
+    'What is the status of my order O90001?': order,
+    'What is the status of my order O90002?': order,
+  } });
+  await page.goto('/orders');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  expect(calls.map(call => call.path)).toEqual(['/api/session']);
+  await page.getByLabel('Session token').fill(sessionValue);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Orders' })).toBeVisible();
+  const field = page.getByLabel('Order ID');
+  const submit = page.getByRole('button', { name: 'Find order' });
+  await field.fill('O1001');
+  await submit.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'five digits' })).toBeVisible();
+  expect(calls.some(call => call.path === '/api/assistant')).toBe(false);
+  await field.fill('O90002');
+  await submit.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'No order with that ID' })).toBeVisible();
+  await expect(page.getByRole('table')).toHaveCount(0);
+  await field.fill('O90001');
+  await submit.click();
+  await expect(page.getByRole('table', { name: 'Recently viewed orders' }).getByText('Urea')).toBeVisible();
+});
+
+test('staff accounts cannot use farmer order lookup', async ({ page }) => {
+  const calls = await mockApi(page, { role: 'admin' });
+  await login(page);
+  await page.getByRole('heading', { name: 'Expert support' }).waitFor();
+  await page.goto('/orders');
+  await expect(page.getByText('Farmer account required')).toBeVisible();
+  await expect(page.getByLabel('Order ID')).toHaveCount(0);
+  expect(calls.some(call => call.path.endsWith('/assistant'))).toBe(false);
+});
+
 test('assistant history, selected language and image-linked follow-up', async ({ page }) => {
   const calls = await mockApi(page);
   await login(page);
@@ -235,6 +331,43 @@ test('assistant history, selected language and image-linked follow-up', async ({
   await page.getByRole('button', {name:/800 × 600/}).click();
   await page.getByRole('link', {name:'किसानवाणीला विचारा'}).click();
   await expect(page.getByText('Photo attached')).toBeVisible();
+});
+
+test('automatic language detection leaves the text request unset and an explicit choice carries into voice', async ({ page }) => {
+  const hindi = 'कपास में नुकसान क्यों है?';
+  const calls = await mockApi(page, { assistantAnswers: {
+    [hindi]: { ...answer, answer: 'इलाज से पहले कृषि अधिकारी से जाँच करवाएँ।', language: 'hi' },
+  } });
+  await page.goto('/assistant');
+  const selector = page.getByLabel('Assistant answer language');
+  await expect(selector).toHaveValue('');
+  await page.getByLabel('Your question').fill(hindi);
+  await page.getByRole('button', { name: 'Send question' }).click();
+  await expect(page.getByText('इलाज से पहले कृषि अधिकारी से जाँच करवाएँ।')).toBeVisible();
+  expect(JSON.parse(calls.find(call => call.path.endsWith('/assistant')).data)).not.toHaveProperty('language');
+  await selector.selectOption('ta');
+  await page.getByLabel('Upload WAV').setInputFiles({ name: 'input.wav', mimeType: 'audio/wav', buffer: wav });
+  await page.getByRole('button', { name: 'Send audio' }).click();
+  await expect.poll(() => calls.find(call => call.path.endsWith('/voice/ask'))?.query.get('language')).toBe('ta');
+  await expect(selector).toHaveValue('ta');
+});
+
+test('Hindi photo advisory keeps the card in Hindi and leaves citation metadata unchanged', async ({ page }) => {
+  const localized = { ...answer, language: 'hi', outcome: 'escalate', evidence: [],
+    photo: { status: 'ready', crop: 'cotton', vision: { observations: [{ part: 'fruit', symptom: 'holes' }] } },
+    photo_advisory: { crop: 'cotton', evidence_status: 'limited', inspection_steps: ['खराब हिस्से की तस्वीर लें।'],
+      explanations: [{ title: 'गुलाबी सुंडी', matching_signs: ['टिंडे में छेद।'], unverified_signs: [],
+        checks: ['हरे टिंडे देखें।'], source: { path: 'knowledge/cotton.docx', section: '1. Pink bollworm' } }],
+      follow_up_questions: [{ id: 'cotton_flowers', prompt: 'क्या फूल मुड़े हैं?', kind: 'single',
+        options: [{ id: 'yes', label: 'हाँ' }] }] },
+  };
+  await mockApi(page, { photoAnswers: [localized] });
+  await page.goto('/crop-photo?image_id=' + photoId);
+  await expect(page.getByRole('heading', { name: 'नुकसान की वजह क्या हो सकती है?' })).toBeVisible();
+  await expect(page.getByText('क्या फूल मुड़े हैं?')).toBeVisible();
+  await expect(page.getByText('खराब हिस्से की तस्वीर लें।')).toBeVisible();
+  await page.getByText('स्रोत देखें', { exact: true }).click();
+  await expect(page.getByText(/cotton.docx.*1. Pink bollworm/)).toBeVisible();
 });
 
 test('mobile assistant can switch and search conversations and expand citations', async ({ page }) => {
@@ -292,6 +425,36 @@ test('assistant displays privacy blocks and confirmed expert escalations', async
   await expect(thread.getByRole('link', { name: 'Expert support' })).toHaveAttribute('href', '/support?ticket_id=' + ticketId);
 });
 
+test('recorder retries the public limits request before opening the microphone', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    const media = navigator.mediaDevices;
+    const getUserMedia = media.getUserMedia.bind(media);
+    window.micRequests = 0;
+    media.getUserMedia = options => {
+      window.micRequests += 1;
+      return getUserMedia(options);
+    };
+  });
+  const calls = await mockApi(page);
+  let first = true;
+  await page.route('**/api/public/voice/limits', route => {
+    if (!first) return route.fallback();
+    first = false;
+    return route.fulfill({ status: 404, json: { detail: 'Not Found' } });
+  });
+  await context.grantPermissions(['microphone']);
+  await page.goto('/assistant');
+  const record = page.getByRole('button', { name: 'Record question' });
+  await record.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not load the recording size limit' })).toBeVisible();
+  expect(await page.evaluate(() => window.micRequests)).toBe(0);
+  await record.click();
+  await expect(page.getByText('Listening', { exact: true })).toBeVisible();
+  await expect(page.locator('[class*="waveform"] span')).toHaveCount(11);
+  expect(await page.evaluate(() => window.micRequests)).toBe(1);
+  expect(calls.filter(call => call.path === '/api/public/voice/limits')).toHaveLength(1);
+});
+
 test('permission denial, WAV upload and working HTML audio', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
@@ -313,7 +476,24 @@ test('permission denial, WAV upload and working HTML audio', async ({ page }) =>
   await expect.poll(() => player.locator('audio').evaluate(el => el.currentTime)).toBeGreaterThan(0);
 });
 
-test('browser records a PCM WAV from a synthetic microphone', async ({ page, context }) => {
+test('browser records past 25 seconds, animates the microphone, and sends the complete PCM WAV on Stop', async ({ page, context }) => {
+  test.setTimeout(65_000);
+  await page.addInitScript(() => {
+    const media = navigator.mediaDevices;
+    const getUserMedia = media.getUserMedia.bind(media);
+    window.recordingTracks = [];
+    media.getUserMedia = async options => {
+      const stream = await getUserMedia(options);
+      window.recordingTracks.push(...stream.getTracks());
+      return stream;
+    };
+    const close = AudioContext.prototype.close;
+    window.closedAudioContexts = 0;
+    AudioContext.prototype.close = function () {
+      window.closedAudioContexts += 1;
+      return close.call(this);
+    };
+  });
   const calls = await mockApi(page);
   await context.grantPermissions(['microphone']);
   await login(page);
@@ -321,13 +501,73 @@ test('browser records a PCM WAV from a synthetic microphone', async ({ page, con
   await page.getByRole('button', {name:'Record question'}).click();
   const stop = page.getByRole('button', {name:'Stop recording'});
   await expect(stop).toBeVisible();
-  await page.waitForTimeout(750);
+  const waveform = page.locator('[class*="waveform"]');
+  await expect(waveform.locator('span')).toHaveCount(11);
+  await expect.poll(() => waveform.locator('span').first().evaluate(bar => bar.style.transform)).toContain('scaleY(');
+  await page.waitForTimeout(26_000);
+  await expect(stop).toBeEnabled();
+  expect(calls.filter(call => call.path === '/api/voice/ask')).toHaveLength(0);
   await stop.click();
-  await page.getByRole('button', {name:'Send audio'}).click();
+  await expect(waveform).toHaveCount(0);
   await expect(page.getByRole('group', { name: 'Spoken answer' })).toBeVisible();
   const voice = calls.find(call => call.path === '/api/voice/ask');
-  expect(voice.data.includes(Buffer.from('RIFF'))).toBe(true);
-  expect(voice.data.includes(Buffer.from('WAVE'))).toBe(true);
+  const riff = voice.data.indexOf(Buffer.from('RIFF'));
+  expect(riff).toBeGreaterThanOrEqual(0);
+  expect(voice.data.toString('ascii', riff + 8, riff + 12)).toBe('WAVE');
+  expect(voice.data.readUInt32LE(riff + 40) / 32000).toBeGreaterThan(25);
+  await expect.poll(() => page.evaluate(() =>
+    [window.recordingTracks[0].readyState, window.closedAudioContexts])).toEqual(['ended', 1]);
+});
+
+test('microphone processing failure releases the capture and permits another attempt', async ({ page, context }) => {
+  await page.addInitScript(() => {
+    const Worklet = AudioWorkletNode;
+    window.captureNodes = [];
+    window.AudioWorkletNode = class extends Worklet {
+      constructor(...args) {
+        super(...args);
+        window.captureNodes.push(this);
+      }
+    };
+  });
+  await mockApi(page);
+  await context.grantPermissions(['microphone']);
+  await login(page);
+  await page.getByRole('navigation').getByRole('link', {name:'Assistant'}).click();
+  await page.getByRole('button', {name:'Record question'}).click();
+  await expect(page.getByText('Listening', { exact: true })).toBeVisible();
+  await page.evaluate(() => window.captureNodes[0].dispatchEvent(new Event('processorerror')));
+  await expect(page.getByRole('alert').filter({ hasText: 'audio processing failed' })).toBeVisible();
+  await expect(page.getByText('Listening', { exact: true })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.captureNodes[0].context.state)).toBe('closed');
+  await page.getByRole('button', {name:'Record question'}).click();
+  await expect(page.getByText('Listening', { exact: true })).toBeVisible();
+  await page.getByRole('navigation').getByRole('link', { name: 'Market' }).click();
+  await expect.poll(() => page.evaluate(() => window.captureNodes[1].context.state)).toBe('closed');
+});
+
+test('recorder explains the byte limit and retains the audio for a network retry', async ({ page, context }) => {
+  const calls = await mockApi(page, { voiceLimit: 16_044 });
+  let interrupted = false;
+  await page.route('**/api/voice/ask?*', route => {
+    if (interrupted) return route.fallback();
+    interrupted = true;
+    return route.abort('failed');
+  });
+  await context.grantPermissions(['microphone']);
+  await login(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Assistant' }).click();
+  await page.getByRole('button', { name: 'Record question' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'reached the upload size limit' })).toBeVisible();
+  await expect(page.getByText('Listening', { exact: true })).toHaveCount(0);
+  expect(interrupted).toBe(false);
+  const submit = page.getByRole('button', { name: 'Send audio' });
+  await submit.click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Check your connection' })).toBeVisible();
+  await submit.click();
+  await expect(page.getByRole('group', { name: 'Spoken answer' })).toBeVisible();
+  const recording = calls.find(call => call.path === '/api/voice/ask').data;
+  expect(recording.readUInt32LE(recording.indexOf(Buffer.from('RIFF')) + 40)).toBe(16_000);
 });
 
 test('voice-provider failure preserves text and expired requests clear session history', async ({ page }) => {
@@ -364,6 +604,114 @@ test('photo upload, review and staff-only ticket controls', async ({ page }) => 
   await expect(page.getByRole('button', {name:'Submit response'})).toHaveCount(0);
 });
 
+test('photo retry reuses the uploaded ID, blocks duplicate submits and displays partial observations', async ({ page }) => {
+  let attempts = 0;
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const calls = await mockApi(page, { analyze: async () => {
+    attempts += 1;
+    if (attempts === 2) await pending;
+    const failed = attempts === 1;
+    return { image_id: photoId, analysis_id: 'retry-' + attempts, created_at: photo.created_at,
+      assistant: { ...answer, outcome: 'escalate', confidence: 0, evidence: [],
+        photo: failed ? { status: 'vision_failed', failure_category: 'temporary' } :
+          { status: 'ready', vision: { observations: [{ part: 'leaf', symptom: 'holes' }] } },
+        safety_decisions: [{ code: 'ESCALATION_REQUIRED', reason: failed ? 'vision_failed' : 'photo_retrieval_failed' }] } };
+  } });
+  await page.goto('/crop-photo?image_id=' + photoId);
+  await page.getByRole('button', { name: 'Analyze photo' }).click();
+  await expect(page.getByText("We couldn't analyze this image right now.", { exact: false })).toBeVisible();
+  await expect(page.getByText('vision_failed', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Response confidence 0%')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Retry analysis' }).evaluate(button => {
+    button.form.requestSubmit();
+    button.form.requestSubmit();
+  });
+  try {
+    await expect(page.getByRole('button', { name: 'Retrying analysis…' })).toBeDisabled();
+    await expect.poll(() => attempts).toBe(2);
+  } finally {
+    release();
+  }
+  await expect(page.getByText("We reviewed your photo, but couldn't check the guidance right now.", { exact: false })).toBeVisible();
+  await expect(page.getByText(/leaf.*holes/)).toBeVisible();
+  expect(calls.filter(call => call.method === 'POST').map(call => call.path))
+    .toEqual(Array(2).fill('/api/public/images/' + photoId + '/analyze'));
+});
+
+test('photo advisory separates limited evidence, expert review, and retake on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const photoAnswer = { ...answer, outcome: 'escalate', confidence: 0.82, evidence: [] };
+  await mockApi(page, { photoAnswers: [
+    { ...photoAnswer, photo: { status: 'ready', crop: 'cotton', vision: {
+      limitations: ['partial_view'],
+      observations: [{ part: 'fruit', symptom: 'holes', severity: 'minor', affected_areas: 2 }],
+    } }, photo_advisory: { crop: 'cotton', evidence_status: 'limited',
+      comparison: 'One reviewed explanation fits some of the signs.',
+      inspection_steps: ['Photograph each affected part separately.'], explanations: [{
+      title: 'Pink bollworm', provenance: 'synthetic_training',
+      source: { path: 'knowledge/crops/cotton_pest_guide_en.docx', section: '1. Pink bollworm', version: 2 },
+      category: 'pest', rationale: 'Holes alone cannot distinguish the cause.',
+      publisher: 'KrishiSathi Cooperative (synthetic)', regions: ['Maharashtra'],
+      matching_signs: ['Holes on the fruit or boll.'], unverified_signs: ['Twisted flowers.'],
+      checks: ['Look for flowers twisted into a rosette shape.'],
+    }] }, escalation: { ticket_id: ticketId } },
+    { ...photoAnswer, photo: { status: 'ready', crop: 'maize' },
+      photo_advisory: { crop: 'maize', evidence_status: 'expert_review', explanations: [],
+        evidence_gap: 'unsupported_crop' } },
+    { ...photoAnswer, outcome: 'clarify', photo: { status: 'retake' } },
+  ] });
+  await page.goto('/crop-photo?image_id=' + photoId);
+  await expect(page.getByText('Evidence limited', { exact: true })).toBeVisible();
+  await expect(page.getByText('Expert review required', { exact: true })).toBeVisible();
+  await expect(page.getByText('Clearer photo needed', { exact: true })).toBeVisible();
+  await expect(page.getByText(/about 2 affected areas/)).toBeVisible();
+  await expect(page.getByText(/partial view/)).toBeVisible();
+  await expect(page.getByText('What to inspect')).toBeVisible();
+  await expect(page.getByText('Holes alone cannot distinguish the cause.')).toBeVisible();
+  await expect(page.getByText('Photograph each affected part separately.')).toBeVisible();
+  await expect(page.getByText(/This crop has no reviewed photo guide/)).toBeVisible();
+  const headings = await page.locator('article').first().getByRole('heading').allTextContents();
+  expect(headings.indexOf('What could be causing the damage?')).toBeLessThan(headings.indexOf('What the image shows'));
+  await expect(page.getByRole('link', { name: 'View your expert support request' })).toBeVisible();
+  await expect(page.getByText('Response confidence 82%')).toHaveCount(0);
+  await page.getByText('View source', { exact: true }).click();
+  await expect(page.getByText(/Synthetic training reference.*cotton_pest_guide_en.docx/)).toBeVisible();
+  await expect(page.getByText(/KrishiSathi Cooperative.*Maharashtra/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('photo follow-up submits saved analysis answers and preserves the previous result', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const vision = { status: 'ready', crop: 'cotton', vision: { observations: [{ part: 'leaf', symptom: 'holes' }] } };
+  const prior = { ...answer, outcome: 'escalate', evidence: [], photo: vision,
+    photo_advisory: { crop: 'cotton', evidence_status: 'expert_review', explanations: [], follow_up_questions: [
+      { id: 'cotton_holes', prompt: 'Where can you see holes?', kind: 'multiple', options: [
+        { id: 'bolls', label: 'Green bolls' }, { id: 'leaves', label: 'Leaves' }, { id: 'not_sure', label: 'Not sure' },
+      ] },
+      { id: 'distribution', prompt: 'Optional field note', kind: 'text', options: [] },
+    ] } };
+  const calls = await mockApi(page, { photoAnswers: [prior], analyze: async () => ({
+    image_id: photoId, analysis_id: 'follow-up', created_at: photo.created_at,
+    assistant: { ...prior, photo: { ...vision, follow_up_answers: [{ question_id: 'cotton_holes', choices: ['not_sure'] }] },
+      photo_advisory: { ...prior.photo_advisory, follow_up_questions: [] } },
+  }) });
+  await page.goto('/crop-photo?image_id=' + photoId);
+  await expect(page.getByText('More details needed', { exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: 'Green bolls' }).check();
+  await page.getByRole('checkbox', { name: 'Not sure' }).check();
+  await expect(page.getByRole('checkbox', { name: 'Green bolls' })).not.toBeChecked();
+  await page.getByRole('textbox', { name: 'Optional field note' }).fill('Two plants');
+  await page.getByRole('button', { name: 'Check my answers' }).click();
+  await expect(page.getByText('Farmer follow-up answers were considered.')).toBeVisible();
+  await expect(page.getByText(/leaf.*holes/)).toHaveCount(2);
+  const posts = calls.filter(call => call.method === 'POST');
+  expect(posts.map(call => call.path)).toEqual(['/api/public/images/' + photoId + '/analyze']);
+  expect(JSON.parse(posts[0].data).follow_up).toEqual({ analysis_id: 'history-0', answers: [
+    { question_id: 'cotton_holes', choices: ['not_sure'] }, { question_id: 'distribution', text: 'Two plants' },
+  ] });
+});
+
 test('expert can respond using the scoped ticket API', async ({ page }) => {
   await mockApi(page, { role:'expert', ticket:{ status:'ASSIGNED', expert_response:null } });
   await login(page);
@@ -373,6 +721,15 @@ test('expert can respond using the scoped ticket API', async ({ page }) => {
   await page.getByRole('button', {name:'Submit response'}).click();
   await expect(page.getByText('Please bring a clear photo.')).toBeVisible();
   await expect(page.getByRole('button', {name:'Assign expert'})).toHaveCount(0);
+  const close = page.getByRole('button', { name: 'Close ticket' });
+  const dialog = page.getByRole('dialog', { name: 'Close this expert request?' });
+  await close.click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await close.click();
+  await dialog.getByRole('button', { name: 'Confirm close' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Case status updated.' })).toBeVisible();
+  await expect(close).toHaveCount(0);
 });
 
 for (const role of ['field_officer', 'admin']) {

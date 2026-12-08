@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { ArrowRight, Bell, ChevronDown, CircleHelp, Globe2, LayoutDashboard, Leaf, MapPin, MessageCircle, ScrollText, Sprout, Sun, TrendingUp, UserCircle } from 'lucide-react';
+import { ArrowRight, Bell, ChevronDown, CircleHelp, Globe2, LayoutDashboard, Leaf, MapPin, MessageCircle, Package, ScrollText, Sprout, Sun, TrendingUp, UserCircle } from 'lucide-react';
 import { errorMessage } from '../lib/api';
 import { languages } from '../lib/locale';
 import type { Language } from '../lib/types';
@@ -27,14 +27,18 @@ export function AppShell({ children, logout, signingOut, sessionError, notice }:
   const pathname = usePathname();
   const { profile, guest, t } = useSession();
   const farmer = guest || profile?.role === 'farmer';
+  const assistantPage = pathname === '/assistant';
   const links = farmer ? farmerLinks : farmerLinks.slice(-1);
-  return <div className="app-frame">
+  return <div className={assistantPage ? 'app-frame' : 'app-frame product-shell'}>
     <a className="skip" href="#content" lang="en">Skip to content</a>
     <aside className="rail">
       <Link className="brand" href={farmer ? '/' : '/support'}><Brand /></Link>
       <nav aria-label="Main navigation">
         {links.map(({ href, label, Icon }) => <Link key={href} href={href}
           aria-current={pathname === href ? 'page' : undefined}><Icon size={19} aria-hidden />{t(label)}</Link>)}
+        {farmer && !assistantPage && <Link href="/orders" aria-current={pathname === '/orders' ? 'page' : undefined}>
+          <Package size={19} aria-hidden />{t('orders')}
+        </Link>}
       </nav>
       <div className="rail-account"><UserCircle size={20} aria-hidden /><span>{guest ? 'Guest' : profile?.role.replaceAll('_', ' ')}</span></div>
     </aside>
@@ -52,12 +56,12 @@ export function AppShell({ children, logout, signingOut, sessionError, notice }:
             event.currentTarget.querySelector('summary')?.focus();
           }}>
             <summary className="profile-link">
-              <span className="avatar" aria-hidden>{profile?.name.trim().slice(0, 1).toLocaleUpperCase() ?? 'G'}</span>
+              <span className="avatar" aria-hidden>{guest ? 'G' : profile?.name.trim().slice(0, 1).toLocaleUpperCase()}</span>
               {t('profile')} <ChevronDown size={14} aria-hidden />
             </summary>
             <div className="profile-options">
               <Link href="/profile" aria-current={pathname === '/profile' ? 'page' : undefined}
-                onClick={event => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }}>{t('profile')}</Link>
+                onClick={event => { const menu = event.currentTarget.closest('details'); if (menu) menu.open = false; }}>{t(profile ? 'profile' : 'signin')}</Link>
               {profile && <button className="subtle logout" onClick={logout} disabled={signingOut}>{t('logout')}</button>}
             </div>
           </details>
@@ -69,10 +73,13 @@ export function AppShell({ children, logout, signingOut, sessionError, notice }:
 }
 
 export function LanguageSelect({ accessibleLabel }: { accessibleLabel?: string } = {}) {
-  const { language, setLanguage, t } = useSession();
+  const { language, setLanguage, answerLanguage, setAnswerLanguage, t } = useSession();
   return <label className="language">
     <Globe2 size={17} aria-hidden />
-    <select value={language} onChange={e => setLanguage(e.target.value as Language)} aria-label={accessibleLabel ?? t('language')}>
+    <select value={accessibleLabel ? answerLanguage ?? '' : language}
+      onChange={e => e.target.value ? setLanguage(e.target.value as Language) : setAnswerLanguage(undefined)}
+      aria-label={accessibleLabel ?? t('language')}>
+      {accessibleLabel && <option value="">Auto</option>}
       {Object.entries(languages).map(([key, name]) => <option value={key} key={key}>{name}</option>)}
     </select>
     <ChevronDown size={14} aria-hidden />
@@ -99,10 +106,10 @@ export function SignIn({ login, notice, checking, checkError, retry }: {
     finally { setBusy(false); }
   }
 
-  return <main className="signin">
+  return <main className="signin product-signin">
     <div className="signin-landscape">
       <div className="brand"><Brand /></div>
-      <p>Farm guidance in your language.</p>
+      <p>Your cooperative workspace</p>
     </div>
     <div className="signin-form">
       <div className="signin-card">
@@ -118,6 +125,7 @@ export function SignIn({ login, notice, checking, checkError, retry }: {
           <input id="session-token" required type="password" autoComplete="off" value={token} onChange={e => setToken(e.target.value)} />
           <button disabled={busy || !token.trim()}>{busy ? 'Signing in…' : 'Sign in'} <ArrowRight size={17} aria-hidden /></button>
         </form></>}
+        <Link className="signin-back" href="/">Back to farmer dashboard</Link>
       </div>
     </div>
   </main>;

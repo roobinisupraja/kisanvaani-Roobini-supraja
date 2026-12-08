@@ -2,6 +2,7 @@ import type { Language } from './types';
 
 export const languages = { en: 'English', hi: 'हिन्दी', mr: 'मराठी', ta: 'தமிழ்', te: 'తెలుగు' };
 const labels: Record<string, string[]> = {
+  orders: ['Orders', 'ऑर्डर', 'ऑर्डर', 'ஆர்டர்கள்', 'ఆర్డర్లు'],
   dashboard: ['Overview', 'सारांश', 'आढावा', 'கண்ணோட்டம்', 'అవలోకనం'],
   assistant: ['Assistant', 'सहायक', 'सहाय्यक', 'உதவியாளர்', 'సహాయకుడు'],
   photo: ['Crop photo', 'फसल की तस्वीर', 'पिकाचा फोटो', 'பயிர் படம்', 'పంట ఫోటో'],

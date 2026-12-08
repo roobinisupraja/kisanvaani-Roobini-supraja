@@ -3,9 +3,11 @@
 import csv
 import os
 import unittest
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 import jwt
 from fastapi.testclient import TestClient
@@ -29,6 +31,43 @@ def csv_rows(filename):
 
 
 class AssistantUnitTests(unittest.TestCase):
+    def test_hindi_cotton_damage_returns_inspection_steps_without_diagnosing(self):
+        text = ("मेरे कपास के पौधों की पत्तियाँ पीली पड़ रही हैं और हरे टिंडों में छोटे-छोटे छेद दिखाई दे रहे हैं। "
+                "इसका क्या कारण हो सकता है और मुझे अपनी फसल को बचाने के लिए क्या करना चाहिए?")
+        query = SimpleNamespace(rows=lambda *args: [])
+        database = SimpleNamespace(public_session=lambda: nullcontext(query))
+        retriever = Mock()
+        retriever.retrieve.return_value = [SimpleNamespace(score=0.813, citation=SimpleNamespace(
+            document_id="KB-CROP-COT-EN", path="knowledge/crops/cotton_pest_guide_en.docx",
+            effective_from="2026-06-01", page=None, section="2. Whitefly", version=2,
+        ))]
+        app = create_app(Orchestrator(database, retriever), TEST_KEY, voice=object(), image_provider=object())
+        with TestClient(app) as client:
+            response = client.post("/api/public/assistant", headers={"x-kisanvaani-session": "1"}, json={"text": text})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        retriever.retrieve.assert_called_once_with(text, domain="crop_health", limit=3, crop="cotton")
+        self.assertEqual(answer["domains"], ["crop_health"])
+        self.assertEqual(answer["language"], "hi")
+        self.assertEqual(answer["outcome"], "escalate")
+        self.assertEqual(answer["evidence"], [])
+        for phrase in ("गुलाबी सुंडी", "उसकी पुष्टि नहीं होती", "पत्तियों के नीचे", "छिड़काव न करें", "स्थानीय कृषि अधिकारी"):
+            self.assertIn(phrase, answer["answer"])
+
+    def test_hindi_question_uses_hindi_fallback_with_english_override(self):
+        query = SimpleNamespace(rows=lambda *args: [])
+        database = SimpleNamespace(public_session=lambda: nullcontext(query))
+        app = create_app(Orchestrator(database, None), TEST_KEY, voice=object(), image_provider=object())
+        with TestClient(app) as client:
+            response = client.post("/api/public/assistant", headers={"x-kisanvaani-session": "1"}, json={
+                "text": "कपास की पत्तियों में रोग के लक्षण क्या हैं?", "language": "en",
+            })
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(answer["language"], "hi")
+        self.assertEqual(answer["outcome"], "escalate")
+        self.assertEqual(answer["answer"], "जवाब की पुष्टि नहीं हुई। इसे विशेषज्ञ की समीक्षा चाहिए।")
+
     def test_expired_bearer_token(self):
         now = datetime.now(timezone.utc)
         expired = jwt.encode({"sub": "F0001", "iss": ISSUER, "aud": AUDIENCE,

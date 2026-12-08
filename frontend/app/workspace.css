@@ -1,0 +1,131 @@
+/* Workspace styles are scoped away from the Assistant and its shared controls. */
+.product-shell {
+  --paper: #f7f7f0;
+  --card: #fffefa;
+  --line: #dfe6db;
+  --shadow: 0 2px 3px #17382906, 0 12px 26px #17382906;
+  background: var(--paper);
+}
+.product-shell .rail { background: #142f25; overflow-y: auto; }
+.product-shell .rail nav a[aria-current=page] { box-shadow: inset 3px 0 #c0d5ad; background: #294b39; }
+.product-shell .topbar { background: var(--card); }
+.product-shell .workspace { padding-block: clamp(1.1rem, 3vw, 2.6rem); }
+.product-page { gap: clamp(1.1rem, 2.4vw, 1.8rem); }
+.product-page .page-heading { margin: 0; padding: 0 0 .95rem; border-bottom: 1px solid var(--line); }
+.product-page .page-heading h1 { color: var(--forest); font-size: clamp(1.65rem, 3.4vw, 2.65rem); }
+.product-page .page-heading p { max-width: 66ch; }
+.product-page .panel { padding: clamp(1rem, 2.4vw, 1.55rem); border-radius: 15px; }
+.product-page .panel-heading {
+  display: flex; align-items: flex-start; gap: .75rem; min-width: 0;
+}
+.product-page .panel-heading > div { min-width: 0; }
+.product-page .panel-heading h2 { color: var(--forest); margin-top: .08rem; }
+.product-page .panel-heading p { margin-top: .28rem; font-size: .89rem; }
+.product-page .panel-heading-action { margin-left: auto; flex: 0 0 auto; }
+.product-page .tile-icon { color: var(--leaf); background: #eaf1e5; border-radius: 10px; }
+.product-page .panel-heading .tile-icon { width: 36px; height: 36px; }
+.product-page .section-heading { font-size: clamp(1.15rem, 2vw, 1.42rem); color: var(--forest); }
+.product-page .cards { gap: clamp(.7rem, 1.7vw, 1.15rem); }
+.product-page .snapshot .panel-heading > div { flex: 1; }
+.product-page .snapshot .kpi, .numeric { font-variant-numeric: tabular-nums; }
+.product-page .snapshot small { padding-top: .45rem; border-top: 1px solid var(--line); }
+.product-page .advisory-panel { background: #f0f4e9; border-color: #dce5d5; }
+.product-page .farm-hero {
+  display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, .8fr);
+  padding: 0; gap: 0; align-items: stretch; justify-items: stretch; color: #f8fcf4;
+  background: var(--forest); border-radius: 17px; min-height: 0; overflow: hidden;
+}
+.farm-hero-copy { padding: clamp(1.3rem, 3.8vw, 3rem); display: grid; gap: .65rem; align-content: center; }
+.product-page .farm-hero h1 { font-size: clamp(2.45rem, 5.2vw, 4.3rem); }
+.product-page .farm-hero .hero-name { color: #e4efdf; }
+.farm-hero-image { min-height: 12rem; background: url('/farm-at-sunrise.webp') center 55% / cover; }
+.product-page .farm-hero .button { background: #e0ecd8; color: var(--deep); border-color: #e0ecd8; }
+.product-page .farm-hero .button:hover { background: #f4faee; }
+.product-page .farm-hero .button.subtle { background: transparent; color: #f8fcf4; border-color: #a4baaa; }
+.product-page .farm-hero .button.subtle:hover { background: #ffffff14; }
+.product-page .quick-actions { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.product-page .quick-action { min-height: 65px; padding: .7rem; flex-direction: row; align-items: center; gap: .55rem; }
+.product-page .quick-action .tile-icon { width: 34px; height: 34px; }
+.product-page .tile-arrow { position: static; margin-left: auto; flex: none; }
+.product-page .fact-grid { gap: .6rem; }
+.product-page .fact-grid div { background: #f1f5ed; border: 1px solid #e7ede2; padding: .65rem .8rem; }
+.weather-report { grid-column: 1 / -1; }
+.product-page .upload-placeholder { min-height: 10rem; align-content: center; }
+.product-page .photo-preview { background: #eef2e8; }
+.product-page .case-filters { padding-block: .25rem; }
+.product-page .case-filters button, .product-page .panel-heading-action button { font-size: .83rem; }
+.product-page .ticket-choice { background: #f9faf5; border-color: var(--line); gap: .65rem; }
+.product-page .ticket-choice[aria-pressed=true] { background: var(--mint); border-color: #9fb29d; }
+.product-page .queue-stat { align-items: center; }
+.product-page .case-meta { color: var(--muted); }
+.product-page .settings-layout { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, .8fr); gap: 1rem; align-items: start; }
+.product-page .profile-heading { border: 1px solid var(--line); background: #f1f5ed; border-radius: 12px; padding: .85rem; }
+.product-page .profile-heading .avatar { width: 42px; height: 42px; }
+.profile-fields { display: grid; margin: 0; }
+.profile-fields div { display: grid; grid-template-columns: minmax(80px, .6fr) minmax(0, 1fr); gap: .5rem; padding: .7rem .2rem; }
+.profile-fields div + div { border-top: 1px solid var(--line); }
+.profile-fields dt { color: var(--muted); }
+.profile-fields dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.order-status { text-transform: capitalize; }
+.table-filters, .lookup-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: .65rem; }
+.lookup-form { grid-template-columns: minmax(0, 22rem) auto; justify-content: start; align-items: end; }
+.search-field { display: flex; align-items: center; gap: .5rem; border: 1px solid #9dac9f; border-radius: 9px; padding-inline: .65rem; background: white; }
+.search-field input[type=search] { border: 0; padding-inline: 0; }
+.search-field svg { flex: none; color: var(--muted); }
+.search-field:focus-within { outline: 3px solid #a46318; outline-offset: 3px; }
+.search-field input:focus-visible { outline: none; }
+.data-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 11px; }
+.data-table { border-collapse: collapse; width: 100%; text-align: left; font-size: .89rem; }
+.data-table :is(td, th) { padding: .75rem .8rem; vertical-align: top; }
+.data-table thead { background: #edf2e9; color: var(--forest); }
+.data-table tbody tr + tr { border-top: 1px solid var(--line); }
+.data-table tbody tr:hover { background: #f6f8f1; }
+.data-table tbody th { font-weight: 650; }
+.data-table small { display: block; margin-top: .15rem; }
+.data-table summary { cursor: pointer; color: var(--leaf); }
+.data-table .sources { min-width: 12rem; margin-top: .5rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.workspace-empty { display: grid; justify-items: center; text-align: center; gap: .5rem; padding: 1.55rem .75rem; border: 1px dashed var(--line); border-radius: 12px; background: #f7f8f2; }
+.workspace-empty > div { max-width: 42ch; }
+.workspace-dialog {
+  color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 15px;
+  width: min(420px, calc(100% - 2rem)); padding: clamp(1rem, 4vw, 1.65rem); box-shadow: 0 12px 45px #122c2960;
+}
+.workspace-dialog::backdrop { background: #10291f75; }
+.workspace-dialog .actions { justify-content: flex-end; }
+.product-signin { background: #f7f7f0; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.product-signin .signin-landscape {
+  background: linear-gradient(#102c21a0, #102c2180), url('/farm-at-sunrise.webp') center / cover, var(--deep);
+}
+.product-signin .signin-card { background: #fffefa; border: 1px solid var(--line); padding: clamp(1.25rem, 4vw, 2rem); border-radius: 16px; box-shadow: var(--shadow); }
+.signin-back { display: inline-block; margin-top: 1.1rem; font-weight: 650; }
+@media (max-width: 980px) {
+  .product-page .ticket-layout { grid-template-columns: minmax(0, 1fr); }
+  .product-page .quick-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 730px) {
+  .product-shell .rail { overflow: visible; }
+  .product-shell .rail nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; overflow: visible; }
+  .product-shell .rail nav a { min-height: 44px; gap: .22rem; padding: .35rem .12rem; justify-content: center; flex-direction: column; text-align: center; font-size: .74rem; line-height: 1.2; }
+  .product-shell .rail nav svg { width: 16px; height: 16px; }
+  .product-signin { grid-template-columns: minmax(0, 1fr); }
+  .product-signin .signin-landscape { min-height: 11rem; }
+  .product-page .settings-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .product-page .farm-hero { grid-template-columns: minmax(0, 1fr); }
+  .farm-hero-image { min-height: 6rem; }
+  .table-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .table-filters > :first-child { grid-column: 1 / -1; }
+  .data-table, .data-table tbody { display: block; }
+  .data-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .data-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: .65rem; gap: .15rem .25rem; }
+  .data-table tbody :is(td, th) { display: block; padding: .3rem; overflow-wrap: anywhere; }
+  .data-table tbody th { grid-column: 1 / -1; padding-bottom: .45rem; margin-bottom: .2rem; border-bottom: 1px solid var(--line); }
+  .data-table td::before { display: block; content: attr(data-label); color: var(--muted); font-size: .75rem; }
+  .data-table .sources { min-width: 0; }
+  .product-page .quick-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lookup-form { grid-template-columns: minmax(0, 1fr); }
+  .product-page .panel-heading { flex-wrap: wrap; }
+  .product-page .panel-heading-action { margin-left: 0; }
+}

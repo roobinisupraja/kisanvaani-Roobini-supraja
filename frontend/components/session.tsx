@@ -13,6 +13,8 @@ interface SessionValue {
   guest: boolean;
   api: Api;
   language: Language;
+  answerLanguage?: Language;
+  setAnswerLanguage: (language?: Language) => void;
   setLanguage: (language: Language) => void;
   turns: Turn[];
   addTurn: (turn: Omit<Turn, 'id' | 'createdAt'>) => void;
@@ -33,7 +35,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [attempt, setAttempt] = useState(0);
   const [signingOut, setSigningOut] = useState(false);
   const [sessionError, setSessionError] = useState('');
-  const [language, setLanguage] = useState<Language>('en');
+  const [language, setDisplayLanguage] = useState<Language>('en');
+  const [answerLanguage, setAnswerLanguage] = useState<Language>();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [notice, setNotice] = useState('');
   const active = useRef<Profile | null>(null);
@@ -51,7 +54,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setTurns([]);
     setNotice('');
     setCheckError('');
-    setLanguage(next.language === 'hi-en' ? 'hi' : next.language || 'en');
+    setDisplayLanguage(next.language === 'hi-en' ? 'hi' : next.language || 'en');
   }, []);
 
   useEffect(() => {
@@ -73,7 +76,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => { current = false; };
   }, [applyProfile, attempt]);
 
-  const protectedPage = pathname === '/support' || pathname === '/profile';
+  const protectedPage = pathname === '/support' || pathname === '/profile' || pathname === '/orders';
   const guest = !profile || (!protectedPage && profile.role !== 'farmer');
 
   const clearSession = useCallback((expired: boolean) => {
@@ -90,7 +93,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   async function login(token: string) {
     const next = await startSession(token);
     applyProfile(next);
-    router.replace(next.role === 'farmer' ? '/' : '/support');
+    router.replace(next.role === 'farmer' ? (pathname === '/orders' ? '/orders' : '/') : '/support');
   }
 
   async function logout() {
@@ -123,7 +126,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   if (!profile && protectedPage) return <SignIn login={login} notice={notice}
     checking={checking} checkError={checkError} retry={retry} />;
-  const context = { profile, guest, api, language, setLanguage, turns, addTurn, t: (key: string) => label(language, key) };
+  const context = { profile, guest, api, language, answerLanguage, setAnswerLanguage,
+    setLanguage: (value: Language) => { setDisplayLanguage(value); setAnswerLanguage(value); },
+    turns, addTurn, t: (key: string) => label(language, key) };
   return <Session.Provider value={context}>
     <AppShell key={profile?.subject ?? 'guest'} logout={logout} signingOut={signingOut} sessionError={sessionError} notice={guest ? notice : ''}>{children}</AppShell>
   </Session.Provider>;

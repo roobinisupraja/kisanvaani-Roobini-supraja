@@ -5,7 +5,8 @@ import io
 import os
 import unittest
 import wave
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 from uuid import UUID
 
 import httpx
@@ -61,6 +62,29 @@ def safe_answer(question):
 
 
 class VoiceUnitTests(unittest.TestCase):
+    def test_hindi_transcript_prefers_explicit_answer_language_or_detects_hindi(self):
+        stt = TestProvider()
+        stt.transcript = Transcription("कपास में नुकसान क्यों है?", "hi-IN", 0.98)
+        voice = VoiceService(stt, None, VoiceSettings())
+        for selected, expected in ((None, "hi"), ("ta", "ta"), ("en", "en")):
+            with self.subTest(selected=selected):
+                answer = Mock(side_effect=safe_answer)
+                voice.ask(AUDIO, answer, language=selected, preferred="en", playback=False)
+                self.assertEqual(answer.call_args.args[0].language, expected)
+
+    def test_voice_limits_routes_share_configured_upload_cap(self):
+        voice = VoiceService(None, None, VoiceSettings(max_bytes=768_000))
+        app = create_app(SimpleNamespace(database=object()), TEST_KEY, voice, image_provider=object())
+        with TestClient(app) as client:
+            public = client.get("/api/public/voice/limits")
+            self.assertEqual(public.status_code, 200)
+            self.assertEqual(public.json(), {"max_upload_bytes": 768_000})
+            self.assertEqual(public.headers["cache-control"], "no-store")
+            self.assertEqual(client.get("/api/voice/limits").status_code, 401)
+            private = client.get("/api/voice/limits", headers={"Authorization": f"Bearer {issue('F0001', TEST_KEY)}"})
+            self.assertEqual(private.status_code, 200)
+            self.assertEqual(private.json(), public.json())
+
     def test_wav_validation_duration_size_and_truncation(self):
         self.assertEqual(validate_wav(AUDIO, len(AUDIO), 1).duration, 0.5)
         for data, limit, duration, code in (
@@ -171,6 +195,43 @@ class VoiceUnitTests(unittest.TestCase):
         self.assertEqual((result.audio_status, result.audio_error), ("unavailable", "voice_provider_timeout"))
         self.assertEqual(result.assistant.answer, "Validated answer")
 
+    def test_long_wav_is_transcribed_in_order_without_losing_frames(self):
+        data = wav_fixture(70)
+        chunks = []
+
+        def vendor(request):
+            start = request.content.index(b"RIFF")
+            size = int.from_bytes(request.content[start + 4:start + 8], "little") + 8
+            clip = request.content[start:start + size]
+            self.assertLessEqual(validate_wav(clip, len(clip)).duration, 29)
+            with wave.open(io.BytesIO(clip)) as source:
+                chunks.append(source.readframes(source.getnframes()))
+            return httpx.Response(200, json={"transcript": f"part {len(chunks)}", "language_code": "en-IN"})
+
+        with httpx.Client(transport=httpx.MockTransport(vendor)) as client:
+            voice = VoiceService(SarvamSTT(client, "test", "saaras:v4", "codemix"), None, VoiceSettings())
+            result = voice.recognize(data)
+        self.assertEqual(len(chunks), 3)
+        with wave.open(io.BytesIO(data)) as original:
+            self.assertEqual(b"".join(chunks), original.readframes(original.getnframes()))
+        self.assertEqual(result.transcript, "part 1 part 2 part 3")
+
+    def test_later_provider_timeout_does_not_return_a_partial_transcript(self):
+        provider = TestProvider()
+        provider.transcribe = Mock(side_effect=[Transcription("first", "en-IN"), VoiceError(504, "voice_provider_timeout", "Voice timed out.")])
+        voice = VoiceService(provider, None, VoiceSettings())
+        with self.assertRaises(VoiceError) as error:
+            voice.ask(wav_fixture(40), lambda _: self.fail("Partial transcript reached the assistant"))
+        self.assertEqual(error.exception.code, "voice_provider_timeout")
+
+    def test_long_transcript_returns_in_full_without_sending_an_oversized_question(self):
+        provider = TestProvider()
+        provider.transcript = Transcription("words " * 300, "en-IN")
+        result = VoiceService(provider, None, VoiceSettings()).ask(
+            AUDIO, lambda _: self.fail("Oversized transcript reached the assistant"))
+        self.assertEqual(result.speech.transcript, provider.transcript.text.strip())
+        self.assertIn("1,500", result.speech.message)
+
 
 @unittest.skipUnless(os.getenv("RUN_VOICE_TESTS") == "1", "requires live dataset PostgreSQL and handoff schema")
 class VoiceIntegrationTests(unittest.TestCase):
@@ -203,7 +264,7 @@ class VoiceIntegrationTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/voice/transcribe", headers=headers,
                                          content=b"x" * (3 * 1024 * 1024 + 1)).status_code, 413)
         self.assertEqual(self.client.post("/api/voice/transcribe", headers=headers,
-                                         content=wav_fixture(29.5)).status_code, 413)
+                                         content=wav_fixture(35)).status_code, 200)
         self.assertEqual(self.client.post("/api/voice/transcribe", headers=headers,
                                          content=b"<html></html>").status_code, 415)
         response = self.client.post("/api/voice/transcribe", headers=headers, content=AUDIO)

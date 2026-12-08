@@ -23,6 +23,17 @@ export interface Evidence {
   facts: Record<string, string | number | boolean | null>;
 }
 export type TicketStatus = 'PENDING' | 'ASSIGNED' | 'IN_REVIEW' | 'ANSWERED' | 'CLOSED';
+export interface FollowUpAnswer {
+  question_id: string;
+  choices?: string[];
+  text?: string;
+}
+export interface FollowUpQuestion {
+  id: string;
+  prompt: string;
+  kind: 'single' | 'multiple' | 'text';
+  options: { id: string; label: string }[];
+}
 export interface Answer {
   answer: string;
   language: AnswerLanguage;
@@ -31,10 +42,41 @@ export interface Answer {
   confidence?: number;
   escalation?: { ticket_id?: string | null; ticket_status?: TicketStatus | null; message?: string | null } | null;
   safety_decisions?: { code: string; reason: string }[];
-  photo?: { vision?: { observations?: { part: string; symptom: string }[] } | null } | null;
+  photo?: {
+    status?: string;
+    crop?: string | null;
+    failure_category?: string | null;
+    follow_up_answers?: FollowUpAnswer[];
+    vision?: { detail_quality?: 'clear' | 'limited' | 'insufficient' | null; limitations?: string[]; observations?: {
+      part: string; symptom: string; severity?: string | null;
+      affected_areas?: number | null; distribution?: string | null;
+    }[] } | null;
+  } | null;
+  photo_advisory?: {
+    crop: string;
+    evidence_status: 'limited' | 'expert_review';
+    follow_up_questions?: FollowUpQuestion[];
+    evidence_gap?: 'unsupported_crop' | 'uncertain_photo' | 'no_matching_signs' |
+      'no_applicable_source' | 'outside_guide_region' | 'retrieval_unavailable' | null;
+    inspection_steps?: string[];
+    comparison?: string | null;
+    explanations: {
+      title: string; source: Source; provenance: 'synthetic_training';
+      matching_signs: string[]; unverified_signs: string[]; checks: string[];
+      reported_signs?: string[];
+      reported_absent_signs?: string[];
+      category?: 'pest' | 'disease' | null;
+      rationale?: string | null;
+      publisher?: string | null;
+      regions?: string[];
+    }[];
+  } | null;
 }
 export interface AudioPayload { data: string; encoding: 'base64'; media_type: 'audio/wav' }
-export interface Speech { transcript: string; language?: AnswerLanguage | null; message?: string | null }
+export interface Speech {
+  transcript: string; status?: 'recognized' | 'repeat' | 'clarify_language';
+  language?: AnswerLanguage | null; message?: string | null;
+}
 export interface VoiceAnswer {
   speech: Speech;
   assistant?: Answer | null;
@@ -49,6 +91,7 @@ export interface Turn {
   answer: Answer;
   audio?: AudioPayload | null;
   audioStatus?: VoiceAnswer['audio_status'];
+  imageId?: string;
 }
 export interface ImageReceipt {
   image_id: string;

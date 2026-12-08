@@ -11,7 +11,6 @@ import psycopg
 from psycopg import sql
 from sqlalchemy import URL
 
-from backend.auth.tokens import signing_key
 
 RUNTIME_ROLE = "kisanvaani_runtime"
 
@@ -83,7 +82,6 @@ def init():
 
 
 def serve():
-    signing_key()
     secret = password("APP_DB_PASSWORD")
     os.environ["ASSISTANT_DATABASE_URL"] = database_url(RUNTIME_ROLE, secret).render_as_string(hide_password=False)
     log("starting_api")
